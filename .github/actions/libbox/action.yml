@@ -20,7 +20,9 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        yes | sdkmanager --install "ndk;28.0.13004108" > /dev/null
+        # `yes` dies with SIGPIPE when sdkmanager exits; don't let pipefail see it.
+        (yes || true) | sdkmanager --install "ndk;28.0.13004108" > /dev/null
+        test -d "$ANDROID_HOME/ndk/28.0.13004108" || { echo "::error::NDK install failed"; exit 1; }
         export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.0.13004108"
         SING_BOX_VERSION="${{ inputs.sing-box-version }}" ./scripts/build-libbox.sh
     - if: steps.cache.outputs.cache-hit != 'true'
