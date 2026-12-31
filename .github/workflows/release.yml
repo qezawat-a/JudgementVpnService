@@ -80,10 +80,18 @@ jobs:
         if: ${{ env.HAS_SIGNING_SECRET == 'true' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           echo "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/release.keystore"
-          echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/release.keystore" >> "$GITHUB_ENV"
+          {
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/release.keystore"
+            echo "KEY_ALIAS=$KEY_ALIAS"
+            echo "KEY_STORE_PASSWORD=$KEY_STORE_PASSWORD"
+            echo "KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - name: Prepare ephemeral CI keystore (no signing secrets configured)
         if: ${{ env.HAS_SIGNING_SECRET != 'true' }}
@@ -102,11 +110,9 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "::warning::No KEYSTORE_BASE64 secret: signed with an ephemeral CI key. Add repo secrets for a stable signing key."
 
+      # NOTE: no secrets env here on purpose -- empty secret values would
+      # override the KEY_* vars written to $GITHUB_ENV by the keystore steps.
       - name: Build AAB + APKs
-        env:
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           chmod +x ./gradlew
