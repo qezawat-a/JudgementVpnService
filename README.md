@@ -12,7 +12,10 @@ engines (sing-box primary, Xray-core alternative).
 | 2 | `ServerProfile` model + parsers for `vless://`, `trojan://`, `vmess://`, `ss://`, `wg://`, `hy2://`, `tuic://`; subscription (base64/plain) + `Subscription-Userinfo` parsing | ✅ tested (14 unit tests) |
 | 3 | Converter engine: Clash Meta YAML, sing-box JSON, Xray JSON, URI/base64 export; Cloudflare bulk override; Patterniha/TLS Fragment (Xray) | ✅ tested |
 | 4 | **Connection**: `VpnService` implements sing-box `libbox` `PlatformInterface` (CI builds `libbox.aar` v1.12.25 via gomobile); **Smart connect**: every server goes into a sing-box `urltest` group that picks the fastest and fails over automatically; Home = add subscription/config + one Connect button | ✅ |
-| 5 | Clash-YAML subscription import, Settings screen (per-app bypass editor, DNS), URL-delay through a running core, core traffic stats | ⏳ roadmap |
+| 5 | **Settings** (v2rayNG-like): per-app split tunneling (proxy-only / bypass, searchable app picker incl. system apps), bypass LAN, bypass Iran (geoip-ir + geosite-category-ir rule-sets cached locally, `.ir` suffix fallback), local mixed SOCKS/HTTP inbound (port, allow LAN), remote/direct DNS (DoH/DoT/DoQ/H3/UDP), FakeIP, IP version (v4 only / prefer v4 / prefer v6 / v6 only) + TUN IPv6, TUN stack (system / gVisor / mixed) + MTU, sniffing, mux defaults, TLS fragment, urltest URL/interval/tolerance, subscription auto-update interval, log level + live Logs screen, theme, backup/restore | ✅ |
+| 6 | **Testing**: TCP ping and *real delay* (HTTP through the core: Clash API when connected, a headless libbox service otherwise), colored per-row results, auto-select fastest by real delay; live up/down speed + session totals on Home and in the notification | ✅ |
+| 7 | **UI**: premium Home (animated connect hero, timer, server card, quick toggles), Servers with groups (subscriptions + user groups), search, sort, per-group update/test/edit/delete; full manual editor for VLESS (Reality/Vision), VMess, Trojan, Shadowsocks, SOCKS5, HTTP(S), SSH (password/key), WireGuard, Hysteria2, TUIC with transport/TLS/mux/fragment; QR scan (camera + image), show/share/copy any server; WireGuard `.conf` import; Quick Settings tile, launcher shortcut, share-to-import; Persian strings + RTL | ✅ |
+| 8 | Clash-YAML subscription body import | ⏳ roadmap |
 
 ## Honest limitations (read before building)
 
@@ -28,8 +31,9 @@ engines (sing-box primary, Xray-core alternative).
 3. **Patterniha Fragment is Xray-only.** Mihomo/sing-box have no fragment
    outbound; their generators ignore the toggle (Clash output says so in a
    comment) rather than pretending.
-4. **Latency shown in lists is TCP-connect time.** A true URL delay needs the
-   core running with that profile; that is Phase 5.
+4. **Two latency tests.** "TCP ping" is a plain connect time (through the VPN
+   while connected); "Real delay" is an HTTPS request through each server via
+   the core and is what "Fastest" uses.
 5. **Clash YAML subscriptions** are fetched with a Mihomo UA retry in
    `SubscriptionFetcher`, but YAML-body import is not implemented yet.
 
