@@ -69,14 +69,97 @@ class MainViewModel @Inject constructor(
     }
 
 
-    /** Picking a server by hand switches off smart mode. */
+    /**
+     * Picking a server by hand switches off smart mode. While connected the
+     * running core switches to it immediately (Clash API selector), no reconnect.
+     */
     fun selectProfile(profile: ServerProfile) = viewModelScope.launch {
         preferences.setSelectedProfileId(profile.id)
         preferences.setSmartMode(false)
+        if (com.judgementray.app.vpn.VpnState.phase.value == com.judgementray.app.vpn.ConnectionPhase.CONNECTED) {
+            val tag = connection.runningTags[profile.id]
+            val api = connection.runningApi
+            val ok = tag != null && api != null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                api.select(JudgementVpnService.PROXY_GROUP, tag)
+            }
+            _message.value = if (ok) "Switched to ${profile.name}" else "${profile.name} will be used on the next connect"
+        }
     }
 
-    fun importLinks(text: String) = viewModelScope.launch {
-        val parsed = SubscriptionParser.parse(text)
+    fun updateEngine(transform: (EngineSettings) -> EngineSettings) = viewModelScope.launch {
+        preferences.updateEngine(transform)
+    }
+
+    // ------------------------------------------------------------------ groups
+
+    /** A user-made group (no URL). */
+    fun createGroup(name: String) = viewModelScope.launch {
+        val n = name.trim().ifBlank { "Group" }
+        subscriptionDao.upsert(SubscriptionGroup(name = n).toEntity())
+        _message.value = "Group \"$n\" created"
+    }
+
+    /** Edit name / URL / auto-update of a subscription or group. */
+    fun updateGroup(group: SubscriptionGroup, name: String, url: String, enabled: Boolean) = viewModelScope.launch {
+        subscriptionDao.upsert(group.copy(name = name.trim().ifBlank { group.name }, url = url.trim(), enabled = enabled).toEntity())
+    }
+
+    /** Deletes a group; its servers are deleted too unless [keepServers] (then they become ungrouped). */
+    fun deleteGroup(group: SubscriptionGroup, keepServers: Boolean = false) = viewModelScope.launch {
+        val members = profiles.value.filter { it.subscriptionId == group.id }
+        if (keepServers) profileDao.upsertAll(members.map { it.copy(subscriptionId = null).toEntity() })
+        else profileDao.deleteBySubscription(group.id)
+        subscriptionDao.deleteById(group.id)
+        if (!keepServers && members.any { it.id == selectedProfileId.value }) preferences.setSelectedProfileId(null)
+        _message.value = "Deleted ${group.name}" + if (!keepServers) " (${members.size} servers)" else ""
+    }
+
+    // ------------------------------------------------------------------ servers
+
+    fun duplicateProfile(profile: ServerProfile) = viewModelScope.launch {
+        val copy = profile.copy(id = java.util.UUID.randomUUID().toString(), name = profile.name + " (copy)", latencyMs = null)
+        profileDao.upsert(copy.toEntity())
+        _message.value = "Duplicated ${profile.name}"
+    }
+
+    fun moveToGroup(profile: ServerProfile, groupId: String?) = viewModelScope.launch {
+        profileDao.upsert(profile.copy(subscriptionId = groupId).toEntity())
+    }
+
+    fun deleteProfiles(list: List<ServerProfile>) = viewModelScope.launch {
+        profileDao.deleteByIds(list.map { it.id })
+        if (list.any { it.id == selectedProfileId.value }) preferences.setSelectedProfileId(null)
+        _message.value = "Deleted ${list.size} server(s)"
+    }
+
+    /** Removes servers whose last test failed (timeout). */
+    fun deleteUnreachable(list: List<ServerProfile>) = deleteProfiles(list.filter { (it.latencyMs ?: 0) < 0 })
+
+    fun shareLink(profile: ServerProfile): String = UriParser.toUri(profile)
+
+    fun shareLinks(list: List<ServerProfile>): String = list.joinToString("\n") { UriParser.toUri(it) }
+
+    fun notify(text: String) { _message.value = text }
+
+    /** Reads a picked file (WireGuard .conf, links .txt, backup-free plain text) and imports it. */
+    fun importFile(uri: android.net.Uri) = viewModelScope.launch {
+        val text = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                appContext.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+            }
+        }.getOrNull()
+        if (text.isNullOrBlank()) { _message.value = "Couldn't read that file"; return@launch }
+        val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')
+        if (com.judgementray.app.core.parser.WireGuardConfParser.looksLikeConf(text)) {
+            val wg = com.judgementray.app.core.parser.WireGuardConfParser.parse(text, fileName)
+            if (wg.isEmpty()) { _message.value = "No valid [Peer] found in the .conf"; return@launch }
+            profileDao.upsertAll(wg.map { it.toEntity() })
+            _message.value = "Imported ${wg.size} WireGuard server(s)"
+        } else addFromText(text)
+    }
+
+    fun importLinks(text: String, groupId: String? = null) = viewModelScope.launch {
+        val parsed = SubscriptionParser.parse(text, groupId)
         if (parsed.profiles.isEmpty()) {
             _message.value = "No valid links found (vless, vmess, trojan, ss, hy2, tuic, wg, socks, http, ssh or a WireGuard .conf)"
             return@launch
@@ -229,7 +312,7 @@ class MainViewModel @Inject constructor(
      * Paste anything: a subscription URL (http/https) is fetched and saved,
      * share links / base64 bodies are imported directly.
      */
-    fun addFromText(raw: String) {
+    fun addFromText(raw: String, groupId: String? = null) {
         val text = raw.trim()
         if (text.isEmpty()) { _message.value = "Nothing to add"; return }
         val urls = text.lines().map { it.trim() }.filter {
@@ -238,7 +321,7 @@ class MainViewModel @Inject constructor(
         if (urls.isNotEmpty() && urls.size == text.lines().count { it.isNotBlank() }) {
             urls.forEach { importSubscription("", it) }
         } else {
-            importLinks(text)
+            importLinks(text, groupId)
         }
     }
 

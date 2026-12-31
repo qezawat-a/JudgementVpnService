@@ -113,6 +113,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.zxing.core)
+    implementation(libs.zxing.embedded)
 
     // sing-box core, built from source with gomobile by scripts/build-libbox.sh
     // (CI does this automatically and caches it). Locally: run the script once.

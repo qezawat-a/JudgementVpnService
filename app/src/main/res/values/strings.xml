@@ -1,3 +1,61 @@
 <resources>
     <string name="app_name">Judgement Ray</string>
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_servers">Servers</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_tools">Tools</string>
+    <!-- Home -->
+    <string name="servers_count_suffix">servers</string>
+    <string name="scan_qr">Scan QR code</string>
+    <string name="import_clipboard">Import from clipboard</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_no_servers">Add a server to start</string>
+    <string name="status_tap_to_connect">Tap to connect</string>
+    <string name="smart_subtitle">Smart connect · fastest server, automatic failover</string>
+    <string name="download">Download</string>
+    <string name="upload">Upload</string>
+    <string name="total">Total</string>
+    <string name="quick_settings">Quick settings</string>
+    <string name="smart_connect">Smart connect</string>
+    <string name="anti_filter">Anti-filter</string>
+    <string name="bypass_iran">Bypass Iran</string>
+    <string name="apply_next_connect">Changes apply on the next connect.</string>
+    <string name="no_server">No server selected</string>
+    <string name="smart_card_subtitle">Fastest of %1$d servers · switches automatically</string>
+    <string name="pick_server">Tap to choose a server</string>
+    <!-- Servers -->
+    <string name="all">All</string>
+    <string name="search_servers">Search servers</string>
+    <string name="tcp_ping">TCP ping</string>
+    <string name="real_delay">Real delay</string>
+    <string name="fastest">Fastest</string>
+    <string name="testing">Testing…</string>
+    <string name="add">Add</string>
+    <string name="edit">Edit</string>
+    <string name="duplicate">Duplicate</string>
+    <string name="share">Share</string>
+    <string name="show_qr">Show QR code</string>
+    <string name="copy_link">Copy link</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="update">Update</string>
+    <string name="rename">Rename</string>
+    <string name="new_group">New group</string>
+    <string name="add_subscription">Add subscription</string>
+    <string name="manual_config">Create manually</string>
+    <string name="scan_image">QR from image</string>
+    <string name="import_file">Import file (.conf / .txt)</string>
+    <string name="sort_by">Sort</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_ping">Ping</string>
+    <string name="sort_default">Default</string>
+    <string name="empty_servers">No servers yet. Add a subscription, paste a link or scan a QR code.</string>
+    <string name="timeout">timeout</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="connect">Connect</string>
+    <string name="tile_label">Judgement Ray</string>
+    <string name="shortcut_toggle">Connect / Disconnect</string>
 </resources>

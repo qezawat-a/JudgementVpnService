@@ -10,6 +10,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -99,6 +101,19 @@ class ClashApiClient(private val port: Int, private val secret: String) {
             .build()
         http.newCall(request).execute().use { if (it.isSuccessful) it.body?.string() else null }
     }.getOrNull()
+
+    /** Switches a selector group (e.g. the main proxy selector) to [name] live. */
+    fun select(group: String, name: String): Boolean = runCatching {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("name", kotlinx.serialization.json.JsonPrimitive(name))
+        }.toString().toRequestBody("application/json".toMediaType())
+        val request = Request.Builder()
+            .url("http://127.0.0.1:$port/proxies/" + URLEncoder.encode(group, "UTF-8").replace("+", "%20"))
+            .header("Authorization", "Bearer $secret")
+            .put(body)
+            .build()
+        http.newCall(request).execute().use { it.isSuccessful }
+    }.getOrDefault(false)
 
     /** Total bytes (upload, download) since the core started. */
     fun totals(): Pair<Long, Long>? {

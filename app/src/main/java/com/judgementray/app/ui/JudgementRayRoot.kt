@@ -4,7 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
@@ -22,9 +22,17 @@ import androidx.navigation.compose.rememberNavController
 import com.judgementray.app.MainActivity
 import com.judgementray.app.ui.converter.ConverterScreen
 import com.judgementray.app.ui.converter.ConverterViewModel
-import com.judgementray.app.ui.dashboard.DashboardScreen
+import com.judgementray.app.ui.editor.EditorScreen
+import com.judgementray.app.ui.editor.EditorViewModel
+import com.judgementray.app.ui.home.HomeScreen
+import com.judgementray.app.ui.servers.ServersScreen
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.res.stringResource
+import com.judgementray.app.R
 import com.judgementray.app.ui.logs.LogsScreen
-import com.judgementray.app.ui.profiles.ProfileListScreen
 import com.judgementray.app.ui.settings.AppPickerScreen
 import com.judgementray.app.ui.settings.BackupDialog
 import com.judgementray.app.ui.settings.BackupViewModel
@@ -34,7 +42,7 @@ import com.judgementray.app.vpn.ConnectionPhase
 import com.judgementray.app.vpn.VpnState
 import kotlinx.coroutines.flow.MutableStateFlow
 
-private data class Dest(val route: String, val label: String, val icon: ImageVector)
+private data class Dest(val route: String, val label: Int, val icon: ImageVector)
 
 @Composable
 fun JudgementRayRoot(pendingAction: MutableStateFlow<String?> = MutableStateFlow(null)) {
@@ -75,15 +83,16 @@ fun JudgementRayRoot(pendingAction: MutableStateFlow<String?> = MutableStateFlow
     }
 
     val destinations = listOf(
-        Dest("home", "Home", Icons.Filled.Home),
-        Dest("servers", "Servers", Icons.AutoMirrored.Filled.List),
-        Dest("settings", "Settings", Icons.Filled.Settings),
-        Dest("tools", "Tools", Icons.Filled.Build),
+        Dest("home", R.string.nav_home, Icons.Filled.Home),
+        Dest("servers", R.string.nav_servers, Icons.Filled.Dns),
+        Dest("settings", R.string.nav_settings, Icons.Filled.Settings),
+        Dest("tools", R.string.nav_tools, Icons.Filled.Build),
     )
     val showBar = destinations.any { d -> current?.hierarchy?.any { it.route == d.route } == true }
     var showBackup by remember { mutableStateOf(false) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (showBar) NavigationBar {
@@ -98,25 +107,44 @@ fun JudgementRayRoot(pendingAction: MutableStateFlow<String?> = MutableStateFlow
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(d.icon, contentDescription = d.label) },
-                        label = { Text(d.label) },
+                        icon = { Icon(d.icon, contentDescription = stringResource(d.label)) },
+                        label = { Text(stringResource(d.label)) },
                     )
                 }
             }
         },
     ) { padding ->
         NavHost(nav, startDestination = "home", Modifier.padding(padding)) {
-            composable("home") { DashboardScreen(mainVm) }
-            composable("servers") { ProfileListScreen(mainVm) }
+            composable("home") {
+                HomeScreen(mainVm, onOpenServers = {
+                    nav.navigate("servers") {
+                        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true; restoreState = true
+                    }
+                })
+            }
+            composable("servers") {
+                ServersScreen(mainVm, onEdit = { id, group ->
+                    nav.navigate("editor?id=${id.orEmpty()}&group=${group.orEmpty()}")
+                })
+            }
+            composable(
+                "editor?id={id}&group={group}",
+                arguments = listOf(
+                    navArgument("id") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("group") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { EditorScreen(hiltViewModel<EditorViewModel>(), onBack = { nav.popBackStack() }) }
             composable("settings") {
                 SettingsScreen(
                     hiltViewModel<SettingsViewModel>(),
+                    modifier = Modifier.statusBarsPadding(),
                     onOpenAppPicker = { nav.navigate("apps") },
                     onOpenLogs = { nav.navigate("logs") },
                     onOpenBackup = { showBackup = true },
                 )
             }
-            composable("tools") { ConverterScreen(hiltViewModel<ConverterViewModel>()) }
+            composable("tools") { ConverterScreen(hiltViewModel<ConverterViewModel>(), Modifier.statusBarsPadding()) }
             composable("apps") { AppPickerScreen(hiltViewModel<SettingsViewModel>(), onBack = { nav.popBackStack() }) }
             composable("logs") { LogsScreen(onBack = { nav.popBackStack() }) }
         }
