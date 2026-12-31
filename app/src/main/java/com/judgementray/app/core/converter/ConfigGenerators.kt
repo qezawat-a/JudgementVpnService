@@ -16,23 +16,26 @@ import kotlinx.serialization.json.*
  */
 data class GeneratorOptions(
     val subscriptionName: String = "JudgementRay",
-    val remoteDns: String = "https://dns.google/dns-query",
-    /** "local" = the phone's own resolver (works on every network); or an IP. */
-    val directDns: String = "local",
-    /** sing-box: split the TLS ClientHello (anti-DPI) on every TLS (non-Reality) server. */
-    val tlsFragment: Boolean = false,
+    /** Engine-level settings (DNS, TUN, routing, anti-filter, ...). */
+    val engine: EngineSettings = EngineSettings(),
     val patternihaMask: Boolean = false,
     val fragment: FragmentSettings = FragmentSettings(packets = "tlshello", length = "100-200", interval = "10-20"),
     val cloudflare: CloudflareOverride? = null,
     val socksPort: Int = 10808,
     val tunEnabled: Boolean = false,
-    val sniffing: Boolean = true,
     /** sing-box only: local Clash API (stats + "which server is in use"); 0 = off. */
     val clashApiPort: Int = 0,
     val clashApiSecret: String = "",
     /** sing-box only: profile id the selector starts on; null = "⚡ Auto" (smart). */
     val preferredProfileId: String? = null,
+    /** sing-box only: persist rule-sets / fake-ip in cache.db (engine runs only). */
+    val cacheFile: Boolean = false,
 ) {
+    /** DoH/DoT URL used through the proxy (leak-safe default). */
+    val remoteDns: String get() = engine.remoteDns
+    /** "local" = the phone's own resolver; or an IP. Used for direct traffic. */
+    val directDns: String get() = engine.directDns
+
     fun effective(p: ServerProfile): ServerProfile = p.withOverrides(
         cf = cloudflare,
         fragment = if (patternihaMask) fragment.copy(enabled = true) else null,
@@ -103,12 +106,13 @@ object ClashYamlGenerator : ConfigGenerator {
         line("  fake-ip-filter:")
         line("    - '*.lan'")
         line("    - '*.local'")
+        val plainDirect = options.directDns.takeUnless { it.equals("local", true) || it.isBlank() } ?: "223.5.5.5"
         line("  default-nameserver:")
-        line("    - ${options.directDns}")
+        line("    - $plainDirect")
         line("  nameserver:")
         line("    - ${quote(options.remoteDns)}")
         line("  fallback:")
-        line("    - ${options.directDns}")
+        line("    - $plainDirect")
         line("  fallback-filter:")
         line("    geoip: true")
         line("    geoip-code: CN")
@@ -190,6 +194,25 @@ object ClashYamlGenerator : ConfigGenerator {
                     i("    ", "alpn:"); p.alpn.forEach { i("      -", quote(it)) }
                 }
             }
+            Protocol.SOCKS -> {
+                field("type", "socks5"); field("server", quote(p.effectiveAddress)); field("port", p.port.toString())
+                if (p.username.isNotBlank()) field("username", quote(p.username))
+                if (p.secret.isNotBlank()) field("password", quote(p.secret))
+                field("udp", "true")
+            }
+            Protocol.HTTP -> {
+                field("type", "http"); field("server", quote(p.effectiveAddress)); field("port", p.port.toString())
+                if (p.username.isNotBlank()) field("username", quote(p.username))
+                if (p.secret.isNotBlank()) field("password", quote(p.secret))
+                if (p.security == Security.TLS) { field("tls", "true"); field("sni", quote(p.tlsServerName)) }
+                boolField("skip-cert-verify", p.allowInsecure)
+            }
+            Protocol.SSH -> {
+                field("type", "ssh"); field("server", quote(p.effectiveAddress)); field("port", p.port.toString())
+                field("username", quote(p.username.ifBlank { "root" }))
+                if (p.secret.isNotBlank()) field("password", quote(p.secret))
+                p.ssh?.privateKey?.takeIf { it.isNotBlank() }?.let { field("private-key", quote(it)) }
+            }
             Protocol.SHADOWSOCKS -> {
                 field("type", "ss"); field("server", quote(p.effectiveAddress)); field("port", p.port.toString())
                 field("cipher", quote(p.method.ifBlank { "aes-128-gcm" })); field("password", quote(p.secret)); field("udp", "true")
@@ -203,6 +226,7 @@ object ClashYamlGenerator : ConfigGenerator {
             val net = when (p.transport) {
                 Transport.WS -> "ws"; Transport.GRPC -> "grpc"; Transport.XHTTP -> "xhttp"
                 Transport.HTTP_UPGRADE -> "httpupgrade"; Transport.KCP -> "kcp"; Transport.TCP -> "tcp"
+                Transport.H2 -> "h2"
             }
             field("network", net)
         }

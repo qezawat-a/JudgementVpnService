@@ -38,6 +38,10 @@ object UriParser {
                 input.startsWith("hy2://", true) || input.startsWith("hysteria2://", true) ->
                     parseHysteria2(input)
                 input.startsWith("tuic://", true) -> parseTuic(input)
+                input.startsWith("ssh://", true) -> parseSsh(input)
+                input.startsWith("socks://", true) || input.startsWith("socks5://", true) ||
+                    input.startsWith("socks5h://", true) -> parseSocks(input)
+                isHttpProxyLink(input) -> parseHttpProxy(input)
                 else -> throw UriParseException(input, "Unsupported scheme")
             }
         } catch (e: UriParseException) {
@@ -110,7 +114,9 @@ object UriParser {
             address = s("add"),
             port = s("port").toIntOrNull() ?: 443,
             secret = s("id"),
+            method = s("scy").takeIf { it in setOf("auto", "none", "zero", "aes-128-gcm", "chacha20-poly1305", "aes-128-ctr") } ?: "",
             transport = parseTransport(net),
+            serviceName = if (net == "grpc") s("path").ifBlank { null } else null,
             security = if (tls.equals("tls", true)) Security.TLS else Security.NONE,
             sni = s("sni").ifBlank { null },
             host = s("host").ifBlank { null },
@@ -234,6 +240,97 @@ object UriParser {
         )
     }
 
+    // ------------------------------------------------------------------ ssh / socks / http
+
+    private fun parseSsh(raw: String): ServerProfile {
+        val uri = URI(raw)
+        val q = query(uri)
+        val address = requireHost(uri, raw)
+        val userInfo = decode(uri.rawUserInfo ?: "")
+        val user = userInfo.substringBefore(":").ifBlank { q["user"] ?: "root" }
+        val pass = if (userInfo.contains(":")) userInfo.substringAfter(":") else q["password"].orEmpty()
+        val key = (q["privateKey"] ?: q["pk"] ?: q["private_key"]).orEmpty().let { k ->
+            if (k.isNotBlank() && !k.contains("PRIVATE KEY")) {
+                // Some exporters base64 the PEM to keep the link on one line.
+                runCatching { String(base64Decode(k), StandardCharsets.UTF_8) }.getOrDefault(k)
+            } else k
+        }
+        return ServerProfile(
+            name = displayName(uri) ?: "ssh@$address",
+            protocol = Protocol.SSH,
+            address = address,
+            port = uri.port.takeIf { it > 0 } ?: 22,
+            username = user,
+            secret = pass,
+            ssh = SshParams(
+                privateKey = key,
+                privateKeyPassphrase = (q["passphrase"] ?: q["privateKeyPassphrase"]).orEmpty(),
+                hostKeys = (q["hostKey"] ?: q["host_key"])?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+                    ?: emptyList(),
+            ),
+        )
+    }
+
+    /**
+     * `socks://base64(user:pass)@host:port#name` (v2rayNG), `socks5://user:pass@host:port`,
+     * or `socks://host:port` without auth.
+     */
+    private fun parseSocks(raw: String): ServerProfile {
+        val normalized = raw.replaceFirst(Regex("^socks5h?://", RegexOption.IGNORE_CASE), "socks://")
+        val uri = URI(normalized)
+        val address = requireHost(uri, raw)
+        val (user, pass) = userPass(uri.rawUserInfo)
+        return ServerProfile(
+            name = displayName(uri) ?: "socks@$address",
+            protocol = Protocol.SOCKS,
+            address = address,
+            port = uri.port.takeIf { it > 0 } ?: 1080,
+            username = user, secret = pass,
+        )
+    }
+
+    private fun parseHttpProxy(raw: String): ServerProfile {
+        val uri = URI(raw)
+        val address = requireHost(uri, raw)
+        val tls = raw.startsWith("https://", true)
+        val (user, pass) = userPass(uri.rawUserInfo)
+        return ServerProfile(
+            name = displayName(uri) ?: "http@$address",
+            protocol = Protocol.HTTP,
+            address = address,
+            port = uri.port.takeIf { it > 0 } ?: if (tls) 443 else 8080,
+            username = user, secret = pass,
+            security = if (tls) Security.TLS else Security.NONE,
+        )
+    }
+
+    /** user:pass, either percent-encoded or base64("user:pass"). */
+    private fun userPass(rawUserInfo: String?): Pair<String, String> {
+        if (rawUserInfo.isNullOrBlank()) return "" to ""
+        val plain = decode(rawUserInfo)
+        if (plain.contains(":")) return plain.substringBefore(":") to plain.substringAfter(":")
+        val b64 = runCatching { String(base64Decode(plain), StandardCharsets.UTF_8) }.getOrNull()
+        if (b64 != null && b64.contains(":") && b64.all { it.code in 32..126 }) {
+            return b64.substringBefore(":") to b64.substringAfter(":")
+        }
+        return plain to ""
+    }
+
+    /**
+     * An http(s) line is an HTTP *proxy* only when it looks like one: credentials
+     * or a #name, and no path/query. Anything else (e.g. `https://panel/sub?token=`)
+     * stays a subscription URL.
+     */
+    fun isHttpProxyLink(line: String): Boolean {
+        val t = line.trim()
+        if (!(t.startsWith("http://", true) || t.startsWith("https://", true))) return false
+        val uri = runCatching { URI(t.replace(" ", "%20")) }.getOrNull() ?: return false
+        if (uri.host == null && uri.authority == null) return false
+        val pathEmpty = uri.rawPath.isNullOrEmpty() || uri.rawPath == "/"
+        if (!pathEmpty || uri.rawQuery != null) return false
+        return !uri.rawUserInfo.isNullOrEmpty() || !uri.rawFragment.isNullOrEmpty()
+    }
+
     // ------------------------------------------------------------------ export one URI
 
     /** Serialize back to a share link. WireGuard/Hysteria2/TUIC links are lossy by design in most clients. */
@@ -252,7 +349,7 @@ object UriParser {
                     "security" to when (p.security) {
                         Security.TLS -> "tls"; Security.REALITY -> "reality"; Security.NONE -> "none"
                     },
-                    "type" to p.transport.name.lowercase(),
+                    "type" to p.transport.label,
                     "sni" to p.effectiveSni,
                     "host" to p.effectiveHost,
                     "path" to p.path,
@@ -302,6 +399,27 @@ object UriParser {
                 )
                 "tuic://${encode(uuid)}:${encode(p.secret)}@${bracketHost}:${p.port}${q(params)}$name"
             }
+            Protocol.SOCKS -> {
+                val auth = if (p.username.isNotBlank() || p.secret.isNotBlank())
+                    androidBase64("${p.username}:${p.secret}", urlSafe = true).trimEnd('=') + "@" else ""
+                "socks://$auth${bracketHost}:${p.port}$name"
+            }
+            Protocol.HTTP -> {
+                val scheme = if (p.security == Security.TLS) "https" else "http"
+                val auth = if (p.username.isNotBlank() || p.secret.isNotBlank())
+                    "${encode(p.username)}:${encode(p.secret)}@" else ""
+                "$scheme://$auth${bracketHost}:${p.port}$name"
+            }
+            Protocol.SSH -> {
+                val s = p.ssh ?: SshParams()
+                val params = mutableMapOf(
+                    "privateKey" to s.privateKey.ifBlank { null }?.let { androidBase64(it, urlSafe = true).trimEnd('=') },
+                    "passphrase" to s.privateKeyPassphrase.ifBlank { null },
+                    "hostKey" to s.hostKeys.joinToString(",").ifBlank { null },
+                )
+                val auth = encode(p.username.ifBlank { "root" }) + if (p.secret.isNotBlank()) ":${encode(p.secret)}" else ""
+                "ssh://$auth@${bracketHost}:${p.port}${q(params)}$name"
+            }
             Protocol.SHADOWSOCKS -> {
                 val cred = androidBase64("${p.method}:${p.secret}", urlSafe = true).trimEnd('=')
                 "ss://$cred@${bracketHost}:${p.port}$name"
@@ -310,7 +428,7 @@ object UriParser {
                 val obj = buildJsonObject {
                     put("v", "2"); put("ps", p.name); put("add", p.effectiveAddress)
                     put("port", p.port); put("id", p.secret); put("aid", 0)
-                    put("net", p.transport.name.lowercase()); put("type", "none")
+                    put("net", if (p.transport == Transport.H2) "h2" else p.transport.label); put("type", "none")
                     put("host", p.effectiveHost ?: ""); put("path", p.path ?: "")
                     put("tls", if (p.security == Security.TLS) "tls" else "")
                     put("sni", p.effectiveSni ?: ""); put("alpn", p.alpn.joinToString(","))
@@ -350,6 +468,7 @@ object UriParser {
         "grpc" -> Transport.GRPC
         "xhttp", "splithttp" -> Transport.XHTTP
         "httpupgrade" -> Transport.HTTP_UPGRADE
+        "h2", "http" -> Transport.H2
         "kcp", "mkcp" -> Transport.KCP
         else -> Transport.TCP
     }

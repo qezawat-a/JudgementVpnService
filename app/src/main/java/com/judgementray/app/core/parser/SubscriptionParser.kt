@@ -21,6 +21,13 @@ object SubscriptionParser {
 
     fun parse(body: String, subscriptionId: String? = null): Result {
         val trimmed = body.trim()
+        if (WireGuardConfParser.looksLikeConf(trimmed)) {
+            val wg = WireGuardConfParser.parse(trimmed)
+            return Result(
+                profiles = if (subscriptionId == null) wg else wg.map { it.copy(subscriptionId = subscriptionId) },
+                skippedLines = 0, wasBase64 = false,
+            )
+        }
         var text: String
         var wasBase64 = false
         val candidateLines = trimmed.lines().filter { it.isNotBlank() }
@@ -63,7 +70,7 @@ object SubscriptionParser {
 
     fun isShareLink(line: String): Boolean {
         val t = line.trim()
-        return SCHEMES.any { t.startsWith(it, ignoreCase = true) }
+        return SCHEMES.any { t.startsWith(it, ignoreCase = true) } || UriParser.isHttpProxyLink(t)
     }
 
     /** Export profiles as a base64 subscription body (v2rayNG-style). */
@@ -95,6 +102,6 @@ object SubscriptionParser {
 
     private val SCHEMES = listOf(
         "vless://", "vmess://", "trojan://", "ss://", "wg://", "wireguard://",
-        "hy2://", "hysteria2://", "tuic://",
+        "hy2://", "hysteria2://", "tuic://", "ssh://", "socks://", "socks5://", "socks5h://",
     )
 }

@@ -12,6 +12,8 @@ import com.judgementray.app.core.parser.UriParser
 import com.judgementray.app.data.local.*
 import com.judgementray.app.data.remote.LatencyTester
 import com.judgementray.app.data.remote.SubscriptionFetcher
+import com.judgementray.app.data.remote.RealDelayTester
+import com.judgementray.app.vpn.ConnectionManager
 import com.judgementray.app.vpn.JudgementVpnService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,6 +29,8 @@ class MainViewModel @Inject constructor(
     private val preferences: AppPreferences,
     private val fetcher: SubscriptionFetcher,
     private val latencyTester: LatencyTester,
+    private val realDelayTester: RealDelayTester,
+    private val connection: ConnectionManager,
 ) : ViewModel() {
 
     val profiles: StateFlow<List<ServerProfile>> = profileDao.observeAll()
@@ -49,8 +53,8 @@ class MainViewModel @Inject constructor(
         preferences.patternihaMask.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val smartMode: StateFlow<Boolean> =
         preferences.smartMode.stateIn(viewModelScope, SharingStarted.Eagerly, true)
-    val perAppProxy: StateFlow<Boolean> =
-        preferences.perAppProxy.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val engine: StateFlow<EngineSettings> =
+        preferences.engineSettings.stateIn(viewModelScope, SharingStarted.Eagerly, EngineSettings())
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
@@ -64,9 +68,6 @@ class MainViewModel @Inject constructor(
         preferences.setPatternihaMask(enabled)
     }
 
-    fun setPerAppProxy(enabled: Boolean) = viewModelScope.launch {
-        preferences.setPerAppProxy(enabled)
-    }
 
     /** Picking a server by hand switches off smart mode. */
     fun selectProfile(profile: ServerProfile) = viewModelScope.launch {
@@ -77,7 +78,7 @@ class MainViewModel @Inject constructor(
     fun importLinks(text: String) = viewModelScope.launch {
         val parsed = SubscriptionParser.parse(text)
         if (parsed.profiles.isEmpty()) {
-            _message.value = "No valid vless/trojan/wg/hy2/tuic/ss links found"
+            _message.value = "No valid links found (vless, vmess, trojan, ss, hy2, tuic, wg, socks, http, ssh or a WireGuard .conf)"
             return@launch
         }
         profileDao.upsertAll(parsed.profiles.map { it.toEntity() })
@@ -131,31 +132,65 @@ class MainViewModel @Inject constructor(
         if (selectedProfileId.value == profile.id) preferences.setSelectedProfileId(null)
     }
 
-    fun testAll() {
+    /** Which test is running ("tcp" / "real"), null when idle. */
+    private val _testKind = MutableStateFlow<String?>(null)
+    val testKind: StateFlow<String?> = _testKind
+
+    /** TCP ping of [subset] (default: every server). Each row updates as its result lands. */
+    fun testAll(subset: List<ServerProfile>? = null) {
         if (_testing.value) return
+        val list = subset ?: profiles.value
+        if (list.isEmpty()) return
         viewModelScope.launch {
-            _testing.value = true
+            _testing.value = true; _testKind.value = "tcp"
             try {
-                val results = latencyTester.testAll(profiles.value) { id, ms ->
+                profileDao.clearLatency(list.map { it.id })
+                val results = latencyTester.testAll(list) { id, ms ->
                     // -1 = probed and unreachable (shown as "timeout"), null = never tested.
                     viewModelScope.launch { profileDao.setLatency(id, ms ?: -1) }
                 }
                 val ok = results.values.count { it != null }
-                _message.value = "$ok of ${results.size} servers reachable"
+                _message.value = "TCP ping: $ok of ${results.size} servers reachable"
             } finally {
-                _testing.value = false
+                _testing.value = false; _testKind.value = null
             }
         }
     }
 
-    fun selectLowestLatency() = viewModelScope.launch {
-        val results = latencyTester.testAll(profiles.value)
-        results.forEach { (id, ms) -> profileDao.setLatency(id, ms ?: -1) }
-        val best = results.entries.filter { it.value != null }.minByOrNull { it.value!! }
-        val profile = best?.let { b -> profiles.value.firstOrNull { it.id == b.key } }
-        if (profile != null) preferences.setSelectedProfileId(profile.id)
-        _message.value = if (profile != null) "Fastest: ${profile.name} (${best.value} ms)" else "All probes failed"
+    /** Real delay (HTTP through the core) for [subset] (default: every server). */
+    fun realDelayAll(subset: List<ServerProfile>? = null, thenSelectFastest: Boolean = false) {
+        if (_testing.value) return
+        val list = subset ?: profiles.value
+        if (list.isEmpty()) return
+        viewModelScope.launch {
+            _testing.value = true; _testKind.value = "real"
+            try {
+                profileDao.clearLatency(list.map { it.id })
+                val results = realDelayTester.test(list, preferences.engine()) { id, ms ->
+                    profileDao.setLatency(id, ms ?: -1)
+                }
+                val ok = results.values.count { it != null }
+                if (thenSelectFastest) {
+                    val best = results.entries.filter { it.value != null }.minByOrNull { it.value!! }
+                    val profile = best?.let { b -> list.firstOrNull { it.id == b.key } }
+                    if (profile != null) {
+                        preferences.setSelectedProfileId(profile.id)
+                        preferences.setSmartMode(false)
+                        _message.value = "Fastest: ${profile.name} (${best.value} ms)"
+                    } else _message.value = "No server answered the real-delay test"
+                } else {
+                    _message.value = "Real delay: $ok of ${results.size} servers working"
+                }
+            } catch (e: Exception) {
+                _message.value = "Real delay test failed: ${e.message}"
+            } finally {
+                _testing.value = false; _testKind.value = null
+            }
+        }
     }
+
+    /** Auto-select fastest = real delay, then pin the winner. */
+    fun selectLowestLatency(subset: List<ServerProfile>? = null) = realDelayAll(subset, thenSelectFastest = true)
 
     /** Bulk-apply a Cloudflare address/SNI/Host override to a whole subscription. */
     fun applyCloudflareOverride(subscriptionId: String, cf: CloudflareOverride) =
@@ -179,41 +214,14 @@ class MainViewModel @Inject constructor(
      * entries in the selector).
      */
     fun connect() = viewModelScope.launch {
-        val all = profiles.value
-        if (all.isEmpty()) { _message.value = "Add a subscription or config first"; return@launch }
-        // sing-box has no XHTTP or mKCP transport; those would never connect.
-        val usable = all.filter { it.transport != Transport.XHTTP && it.transport != Transport.KCP }
-        if (usable.isEmpty()) {
-            _message.value = "None of your servers use a transport the core supports (XHTTP/mKCP)"
-            return@launch
-        }
-        val smart = smartMode.value
-        val chosen = selectedProfile.value?.takeIf { p -> usable.any { it.id == p.id } }
-        runCatching {
-            val port = (20000..60000).random()
-            val secret = java.util.UUID.randomUUID().toString()
-            val config = SingBoxGenerator.generate(
-                usable,
-                GeneratorOptions(
-                    tunEnabled = true,
-                    remoteDns = preferences.remoteDns.first(),
-                    directDns = preferences.directDns.first(),
-                    tlsFragment = preferences.tlsFragment.first(),
-                    clashApiPort = port,
-                    clashApiSecret = secret,
-                    preferredProfileId = if (smart) null else chosen?.id,
-                ),
-            )
-            val label = if (smart || chosen == null) "Smart connect (${usable.size} servers)" else chosen.name
-            val intent = JudgementVpnService.startIntent(appContext, config, label, port, secret)
-            androidx.core.content.ContextCompat.startForegroundService(appContext, intent)
-        }.onFailure { _message.value = "Connect failed: ${it.message}" }
+        runCatching { connection.connect() }
+            .onFailure { _message.value = "Connect failed: ${it.message}" }
     }
 
     fun setSmartMode(enabled: Boolean) = viewModelScope.launch { preferences.setSmartMode(enabled) }
 
     val tlsFragment: StateFlow<Boolean> =
-        preferences.tlsFragment.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        preferences.engineSettings.map { it.tlsFragment }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     fun setTlsFragment(enabled: Boolean) = viewModelScope.launch { preferences.setTlsFragment(enabled) }
 
@@ -224,7 +232,9 @@ class MainViewModel @Inject constructor(
     fun addFromText(raw: String) {
         val text = raw.trim()
         if (text.isEmpty()) { _message.value = "Nothing to add"; return }
-        val urls = text.lines().map { it.trim() }.filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        val urls = text.lines().map { it.trim() }.filter {
+            (it.startsWith("http://", true) || it.startsWith("https://", true)) && !UriParser.isHttpProxyLink(it)
+        }
         if (urls.isNotEmpty() && urls.size == text.lines().count { it.isNotBlank() }) {
             urls.forEach { importSubscription("", it) }
         } else {
@@ -232,7 +242,5 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun disconnect() {
-        appContext.startService(JudgementVpnService.stopIntent(appContext))
-    }
+    fun disconnect() = connection.disconnect()
 }

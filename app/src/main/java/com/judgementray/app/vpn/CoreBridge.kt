@@ -13,7 +13,13 @@ import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-data class TrafficStats(val uploadBps: Long = 0, val downloadBps: Long = 0)
+data class TrafficStats(
+    val uploadBps: Long = 0,
+    val downloadBps: Long = 0,
+    /** Session totals since the core started. */
+    val uploadTotal: Long = 0,
+    val downloadTotal: Long = 0,
+)
 
 enum class ConnectionPhase { DISCONNECTED, CONNECTING, CONNECTED }
 
@@ -37,6 +43,10 @@ object VpnState {
     private val _currentDelayMs = MutableStateFlow<Int?>(null)
     val currentDelayMs: StateFlow<Int?> = _currentDelayMs
 
+    /** Wall-clock time the tunnel came up (for the connection timer); 0 when down. */
+    private val _connectedSince = MutableStateFlow(0L)
+    val connectedSince: StateFlow<Long> = _connectedSince
+
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError
 
@@ -48,6 +58,7 @@ object VpnState {
 
     internal fun setConnected(value: Boolean, profileName: String? = null) {
         _connected.value = value
+        _connectedSince.value = if (value) System.currentTimeMillis() else 0L
         _phase.value = if (value) ConnectionPhase.CONNECTED else ConnectionPhase.DISCONNECTED
         _activeProfileName.value = if (value) profileName else null
         if (!value) {
@@ -97,6 +108,28 @@ class ClashApiClient(private val port: Int, private val secret: String) {
         val down = o["downloadTotal"]?.jsonPrimitive?.longOrNull ?: return null
         return up to down
     }
+
+    /**
+     * Real delay through one outbound (HTTP request via the core), like
+     * v2rayNG's "real delay". Null = timeout/failure.
+     */
+    fun delay(tag: String, url: String, timeoutMs: Int): Int? = runCatching {
+        val client = http.newBuilder()
+            .readTimeout(timeoutMs + 3000L, TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs + 5000L, TimeUnit.MILLISECONDS)
+            .build()
+        val path = "/proxies/" + URLEncoder.encode(tag, "UTF-8").replace("+", "%20") +
+            "/delay?timeout=$timeoutMs&url=" + URLEncoder.encode(url, "UTF-8")
+        val request = Request.Builder()
+            .url("http://127.0.0.1:$port$path")
+            .header("Authorization", "Bearer $secret")
+            .build()
+        client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val body = resp.body?.string() ?: return@use null
+            json.parseToJsonElement(body).jsonObject["delay"]?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
+        }
+    }.getOrNull()
 
     /** Follows a group (selector -> urltest) down to the real server, with its last delay. */
     fun resolveNow(group: String): Pair<String, Int?>? {

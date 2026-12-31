@@ -15,8 +15,6 @@ import android.system.OsConstants
 import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import com.judgementray.app.data.local.AppPreferences
-import dagger.hilt.android.AndroidEntryPoint
 import io.nekohasekai.libbox.BoxService
 import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.Libbox
@@ -29,13 +27,13 @@ import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
+import com.judgementray.app.core.model.formatBytes
+import com.judgementray.app.core.model.formatSpeed
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.security.KeyStore
-import javax.inject.Inject
 import io.nekohasekai.libbox.NetworkInterface as BoxNetworkInterface
 
 /**
@@ -47,10 +45,7 @@ import io.nekohasekai.libbox.NetworkInterface as BoxNetworkInterface
  * The core protects its own sockets via [autoDetectInterfaceControl] and binds
  * to the real network reported by [UnderlyingNetwork].
  */
-@AndroidEntryPoint
 class JudgementVpnService : VpnService(), PlatformInterface {
-
-    @Inject lateinit var preferences: AppPreferences
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tunFd: ParcelFileDescriptor? = null
@@ -58,6 +53,8 @@ class JudgementVpnService : VpnService(), PlatformInterface {
     private var statsJob: Job? = null
     private var startJob: Job? = null
     private var clash: ClashApiClient? = null
+    @Volatile private var profileLabel: String? = null
+    private var notificationBuilder: NotificationCompat.Builder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -69,6 +66,7 @@ class JudgementVpnService : VpnService(), PlatformInterface {
         val apiSecret = intent?.getStringExtra(EXTRA_API_SECRET).orEmpty()
         // Started via startForegroundService(): startForeground() MUST be called
         // before returning, even when we bail out (Android 12+ crashes otherwise).
+        profileLabel = profileName
         goForeground(profileName)
         if (configJson.isBlank()) {
             shutdown(); stopSelf(); return START_NOT_STICKY
@@ -154,24 +152,26 @@ class JudgementVpnService : VpnService(), PlatformInterface {
         statsJob = scope.launch {
             var last: Pair<Long, Long>? = null
             var tick = 0
+            var node: String? = null
             while (isActive) {
                 val api = clash
                 if (api != null) {
                     val totals = api.totals()
                     if (totals != null) {
                         val prev = last
-                        if (prev != null) {
-                            VpnState.setStats(
-                                TrafficStats(
-                                    uploadBps = (totals.first - prev.first).coerceAtLeast(0),
-                                    downloadBps = (totals.second - prev.second).coerceAtLeast(0),
-                                )
-                            )
-                        }
+                        val stats = TrafficStats(
+                            uploadBps = if (prev != null) (totals.first - prev.first).coerceAtLeast(0) else 0,
+                            downloadBps = if (prev != null) (totals.second - prev.second).coerceAtLeast(0) else 0,
+                            uploadTotal = totals.first,
+                            downloadTotal = totals.second,
+                        )
+                        VpnState.setStats(stats)
+                        updateNotification(node, stats)
                         last = totals
                     }
                     if (tick % 3 == 0) {
                         api.resolveNow(PROXY_GROUP)?.let { (name, delay) ->
+                            node = name
                             VpnState.setCurrentNode(name, delay)
                         }
                     }
@@ -182,11 +182,27 @@ class JudgementVpnService : VpnService(), PlatformInterface {
         }
     }
 
+    private fun updateNotification(node: String?, stats: TrafficStats) {
+        val builder = notificationBuilder ?: return
+        val speed = "↑ ${stats.uploadBps.formatSpeed()}   ↓ ${stats.downloadBps.formatSpeed()}"
+        val total = "Total ↑ ${stats.uploadTotal.formatBytes()}  ↓ ${stats.downloadTotal.formatBytes()}"
+        builder
+            .setContentTitle(node?.let { "Connected · $it" } ?: (profileLabel ?: "Connected"))
+            .setContentText(speed)
+            .setSubText(total)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$speed\n$total"))
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, builder.build())
+        }
+    }
+
     private fun buildNotification(profileName: String?): Notification {
         val channelId = "vpn_status"
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(channelId, "VPN status", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(channelId, "VPN status", NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+            }
         )
         val openIntent = PendingIntent.getActivity(
             this, 0,
@@ -198,14 +214,19 @@ class JudgementVpnService : VpnService(), PlatformInterface {
             Intent(this, JudgementVpnService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return NotificationCompat.Builder(this, channelId)
+        val builder = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Judgement Ray")
             .setContentText(profileName ?: "Smart connect")
-            .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+            .setSmallIcon(com.judgementray.app.R.drawable.ic_stat_vpn)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Disconnect", stopIntent)
-            .build()
+        notificationBuilder = builder
+        return builder.build()
     }
 
     // ================================================================ PlatformInterface
@@ -245,17 +266,24 @@ class JudgementVpnService : VpnService(), PlatformInterface {
                 options.inet6RouteRange.forEachPrefix { builder.addRoute(it.address(), it.prefix()) }
             }
 
-            // Per-app bypass list from settings (apps that go direct).
-            val bypass = runBlocking {
-                if (preferences.perAppProxy.first()) preferences.bypassedPackages.first() else emptySet()
-            }
-            bypass.filter { it != packageName }.forEach {
-                runCatching { builder.addDisallowedApplication(it) }
-            }
+            // Per-app split tunneling comes from the config (tun include_package /
+            // exclude_package). Android forbids mixing allowed and disallowed lists.
             val include = options.includePackage
-            while (include.hasNext()) runCatching { builder.addAllowedApplication(include.next()) }
-            val exclude = options.excludePackage
-            while (exclude.hasNext()) runCatching { builder.addDisallowedApplication(exclude.next()) }
+            var anyAllowed = false
+            while (include.hasNext()) {
+                val pkg = include.next()
+                if (runCatching { builder.addAllowedApplication(pkg) }.isSuccess) anyAllowed = true
+            }
+            if (anyAllowed) {
+                // Keep our own app inside so Clash API / tests keep working consistently.
+                runCatching { builder.addAllowedApplication(packageName) }
+            } else {
+                val exclude = options.excludePackage
+                while (exclude.hasNext()) {
+                    val pkg = exclude.next()
+                    if (pkg != packageName) runCatching { builder.addDisallowedApplication(pkg) }
+                }
+            }
         }
 
         val pfd = builder.establish() ?: error("VPN not prepared or revoked")
@@ -264,7 +292,7 @@ class JudgementVpnService : VpnService(), PlatformInterface {
     }
 
     override fun writeLog(message: String) {
-        android.util.Log.i("sing-box", message)
+        LogBuffer.append(message)
     }
 
     override fun useProcFS(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
@@ -305,50 +333,8 @@ class JudgementVpnService : VpnService(), PlatformInterface {
         UnderlyingNetwork.setListener(null)
     }
 
-    @Suppress("DEPRECATION")
-    override fun getInterfaces(): NetworkInterfaceIterator {
-        val cm = UnderlyingNetwork.connectivity()
-        val javaIfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-        val out = mutableListOf<BoxNetworkInterface>()
-        for (network in cm.allNetworks) {
-            val lp = cm.getLinkProperties(network) ?: continue
-            val caps = cm.getNetworkCapabilities(network) ?: continue
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-            val iface = javaIfaces.find { it.name == lp.interfaceName } ?: continue
-            val item = BoxNetworkInterface()
-            item.name = lp.interfaceName
-            item.index = iface.index
-            runCatching { item.mtu = iface.mtu }
-            item.dnsServer = Strings(lp.dnsServers.mapNotNull { it.hostAddress })
-            item.addresses = Strings(iface.interfaceAddresses.map {
-                val host = if (it.address is Inet6Address) {
-                    Inet6Address.getByAddress(it.address.address).hostAddress
-                } else it.address.hostAddress
-                "$host/${it.networkPrefixLength}"
-            })
-            item.type = when {
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
-                else -> Libbox.InterfaceTypeOther
-            }
-            var flags = 0
-            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-                flags = OsConstants.IFF_UP or OsConstants.IFF_RUNNING
-            }
-            if (iface.isLoopback) flags = flags or OsConstants.IFF_LOOPBACK
-            if (iface.isPointToPoint) flags = flags or OsConstants.IFF_POINTOPOINT
-            if (iface.supportsMulticast()) flags = flags or OsConstants.IFF_MULTICAST
-            item.flags = flags
-            item.metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-            out += item
-        }
-        val it = out.iterator()
-        return object : NetworkInterfaceIterator {
-            override fun hasNext(): Boolean = it.hasNext()
-            override fun next(): BoxNetworkInterface = it.next()
-        }
-    }
+    override fun getInterfaces(): NetworkInterfaceIterator =
+        PlatformCommon.interfaces(UnderlyingNetwork.connectivity())
 
     override fun underNetworkExtension(): Boolean = false
 
@@ -356,33 +342,11 @@ class JudgementVpnService : VpnService(), PlatformInterface {
 
     override fun readWIFIState(): WIFIState? = null
 
-    override fun systemCertificates(): StringIterator {
-        val certs = mutableListOf<String>()
-        runCatching {
-            val ks = KeyStore.getInstance("AndroidCAStore")
-            ks.load(null, null)
-            val aliases = ks.aliases()
-            while (aliases.hasMoreElements()) {
-                val cert = ks.getCertificate(aliases.nextElement()) ?: continue
-                certs += "-----BEGIN CERTIFICATE-----\n" +
-                    Base64.encodeToString(cert.encoded, Base64.NO_WRAP) +
-                    "\n-----END CERTIFICATE-----"
-            }
-        }
-        return Strings(certs)
-    }
+    override fun systemCertificates(): StringIterator = PlatformCommon.systemCertificates()
 
     override fun clearDNSCache() {}
 
     override fun sendNotification(notification: BoxNotification) {}
-
-    private class Strings(values: List<String>) : StringIterator {
-        private val list = values
-        private var i = 0
-        override fun len(): Int = list.size
-        override fun hasNext(): Boolean = i < list.size
-        override fun next(): String = list[i++]
-    }
 
     private inline fun io.nekohasekai.libbox.RoutePrefixIterator.forEachPrefix(block: (RoutePrefix) -> Unit) {
         while (hasNext()) block(next())

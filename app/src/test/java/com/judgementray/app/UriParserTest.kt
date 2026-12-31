@@ -103,4 +103,59 @@ class UriParserTest {
         assertTrue(opts.effective(p).fragment.enabled)
         assertFalse(p.fragment.enabled)
     }
+
+    @Test
+    fun `socks ssh and http proxy links parse`() {
+        val s1 = UriParser.parse("socks://dXNlcjpwYXNz@5.6.7.8:1080#S1")
+        assertEquals(Protocol.SOCKS, s1.protocol); assertEquals("user", s1.username); assertEquals("pass", s1.secret)
+        val s2 = UriParser.parse("socks5://alice:p%40ss@h.example.com:1081")
+        assertEquals("alice", s2.username); assertEquals("p@ss", s2.secret); assertEquals(1081, s2.port)
+        val noAuth = UriParser.parse("socks://1.1.1.1:1080#x")
+        assertEquals("", noAuth.username)
+        val ssh = UriParser.parse("ssh://root:pw@9.9.9.9:2222#SSH")
+        assertEquals(Protocol.SSH, ssh.protocol); assertEquals("root", ssh.username); assertEquals("pw", ssh.secret); assertEquals(2222, ssh.port)
+        val http = UriParser.parse("http://bob:pw@8.8.4.4:8080#HTTP")
+        assertEquals(Protocol.HTTP, http.protocol); assertEquals(Security.NONE, http.security)
+        val https = UriParser.parse("https://carol:pw@proxy.example.com:443#HTTPS")
+        assertEquals(Security.TLS, https.security)
+        // round trips
+        listOf(s1, s2, ssh, http, https).forEach { p ->
+            val back = UriParser.parse(UriParser.toUri(p))
+            assertEquals(p.protocol, back.protocol); assertEquals(p.username, back.username)
+            assertEquals(p.secret, back.secret); assertEquals(p.port, back.port)
+        }
+    }
+
+    @Test
+    fun `subscription urls are not mistaken for http proxies`() {
+        assertFalse(UriParser.isHttpProxyLink("https://panel.example.com/sub/abc?token=1"))
+        assertFalse(UriParser.isHttpProxyLink("https://panel.example.com/api/v1/client/subscribe"))
+        assertFalse(UriParser.isHttpProxyLink("https://raw.githubusercontent.com/a/b/main/sub.txt"))
+        assertTrue(UriParser.isHttpProxyLink("http://u:p@1.2.3.4:8080"))
+        assertTrue(UriParser.isHttpProxyLink("http://1.2.3.4:8080#Office"))
+        assertFalse(SubscriptionParser.isShareLink("https://example.com/sub"))
+    }
+
+    @Test
+    fun `wireguard conf text imports`() {
+        val conf = """
+            [Interface]
+            PrivateKey = cHJpdmF0ZQ==
+            Address = 10.0.0.2/32, fd00::2
+            MTU = 1420
+            [Peer]
+            PublicKey = cHVibGlj
+            PresharedKey = cHNr
+            Endpoint = [2001:db8::1]:51820
+            Reserved = 1, 2, 3
+        """.trimIndent()
+        val r = SubscriptionParser.parse(conf)
+        assertEquals(1, r.profiles.size)
+        val p = r.profiles[0]
+        assertEquals(Protocol.WIREGUARD, p.protocol)
+        assertEquals("2001:db8::1", p.address); assertEquals(51820, p.port)
+        assertEquals(listOf("10.0.0.2/32", "fd00::2/128"), p.wireGuard!!.localAddresses)
+        assertEquals(1420, p.wireGuard!!.mtu); assertEquals("cHNr", p.wireGuard!!.preSharedKey)
+        assertEquals(listOf(1, 2, 3), p.wireGuard!!.reserved)
+    }
 }

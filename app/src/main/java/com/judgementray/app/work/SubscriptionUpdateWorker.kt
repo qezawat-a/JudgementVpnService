@@ -30,7 +30,7 @@ class SubscriptionUpdateWorker @AssistedInject constructor(
         if (subs.isEmpty()) return Result.success()
         var allOk = true
         for (sub in subs) {
-            if (sub.url.isBlank()) continue
+            if (sub.url.isBlank() || !sub.enabled) continue
             runCatching {
                 val fetched = fetcher.fetch(sub.url, sub.id)
                 check(fetched.profiles.isNotEmpty()) { "Empty subscription" }
@@ -53,8 +53,11 @@ class SubscriptionUpdateWorker @AssistedInject constructor(
     companion object {
         private const val UNIQUE_NAME = "subscription-auto-update"
 
-        fun enqueue(context: Context, intervalHours: Long = 12) {
-            val request = PeriodicWorkRequestBuilder<SubscriptionUpdateWorker>(intervalHours, TimeUnit.HOURS)
+        /** (Re)schedules the periodic refresh; [hours] = 0 cancels it. */
+        fun schedule(context: Context, hours: Int, replace: Boolean) {
+            val wm = WorkManager.getInstance(context)
+            if (hours <= 0) { wm.cancelUniqueWork(UNIQUE_NAME); return }
+            val request = PeriodicWorkRequestBuilder<SubscriptionUpdateWorker>(hours.toLong(), TimeUnit.HOURS)
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -62,8 +65,10 @@ class SubscriptionUpdateWorker @AssistedInject constructor(
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, request
+            wm.enqueueUniquePeriodicWork(
+                UNIQUE_NAME,
+                if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
+                request,
             )
         }
     }

@@ -34,12 +34,16 @@ fun ProfileListScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                 Icon(Icons.Filled.Add, contentDescription = null); Spacer(Modifier.width(4.dp)); Text("Subscription")
             }
         }
+        val testKind by viewModel.testKind.collectAsState()
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { viewModel.testAll() }, enabled = !testing && profiles.isNotEmpty()) {
-                Text(if (testing) "Testing…" else "Test all")
+                Text(if (testKind == "tcp") "Pinging…" else "TCP ping")
             }
-            OutlinedButton(onClick = { viewModel.selectLowestLatency() }, enabled = profiles.isNotEmpty()) {
-                Text("Auto-select fastest")
+            OutlinedButton(onClick = { viewModel.realDelayAll() }, enabled = !testing && profiles.isNotEmpty()) {
+                Text(if (testKind == "real") "Testing…" else "Real delay")
+            }
+            OutlinedButton(onClick = { viewModel.selectLowestLatency() }, enabled = !testing && profiles.isNotEmpty()) {
+                Text("Fastest")
             }
         }
 
@@ -75,8 +79,15 @@ fun ProfileListScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                         modifier = Modifier.clickable { viewModel.selectProfile(profile) },
                         headlineContent = { Text(profile.name) },
                         supportingContent = {
-                            Text("${profile.protocol} • ${profile.effectiveAddress}:${profile.port}" +
-                                (profile.latencyMs?.let { if (it < 0) " • timeout" else " • $it ms" } ?: ""))
+                            Row {
+                                Text("${profile.protocol.label} • ${profile.effectiveAddress}:${profile.port}")
+                                profile.latencyMs?.let { ms ->
+                                    Text(
+                                        if (ms < 0) "  timeout" else "  $ms ms",
+                                        color = com.judgementray.app.ui.theme.latencyColor(ms),
+                                    )
+                                }
+                            }
                         },
                         trailingContent = {
                             Row {

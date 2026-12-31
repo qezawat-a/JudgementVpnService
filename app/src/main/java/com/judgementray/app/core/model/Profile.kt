@@ -4,10 +4,26 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 
 @Serializable
-enum class Protocol { VLESS, VMESS, TROJAN, WIREGUARD, SHADOWSOCKS, HYSTERIA2, TUIC }
+enum class Protocol(val label: String) {
+    VLESS("VLESS"), VMESS("VMess"), TROJAN("Trojan"), WIREGUARD("WireGuard"),
+    SHADOWSOCKS("Shadowsocks"), HYSTERIA2("Hysteria2"), TUIC("TUIC"),
+    SOCKS("SOCKS5"), HTTP("HTTP"), SSH("SSH");
+
+    /** Protocols that carry a V2Ray-style stream transport (ws/grpc/...). */
+    val supportsTransport: Boolean get() = this == VLESS || this == VMESS || this == TROJAN
+    /** Protocols that can run over TLS chosen by the user. */
+    val supportsTls: Boolean get() = this == VLESS || this == VMESS || this == TROJAN || this == HTTP
+    /** sing-box multiplex is available on these outbounds. */
+    val supportsMux: Boolean get() = this == VLESS || this == VMESS || this == TROJAN || this == SHADOWSOCKS
+}
 
 @Serializable
-enum class Transport { TCP, WS, GRPC, XHTTP, HTTP_UPGRADE, KCP }
+enum class Transport(val label: String) {
+    TCP("tcp"), WS("ws"), GRPC("grpc"), XHTTP("xhttp"), HTTP_UPGRADE("httpupgrade"), KCP("kcp"), H2("http");
+
+    /** sing-box has no XHTTP / mKCP client; such servers are skipped by the engine. */
+    val supportedByCore: Boolean get() = this != XHTTP && this != KCP
+}
 
 @Serializable
 enum class Security { NONE, TLS, REALITY }
@@ -34,6 +50,9 @@ data class FragmentSettings(
 data class MuxSettings(
     val enabled: Boolean = false,
     val concurrency: Int = 8,
+    /** sing-box multiplex protocol: smux / yamux / h2mux. */
+    val protocol: String = "smux",
+    val padding: Boolean = false,
 )
 
 /**
@@ -61,6 +80,15 @@ data class WireGuardParams(
     val reserved: List<Int> = emptyList(),
     /** "amnezia" style junk params, kept for round-tripping wg:// links. */
     val extra: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class SshParams(
+    /** OpenSSH/PEM private key text; blank = password auth. */
+    val privateKey: String = "",
+    val privateKeyPassphrase: String = "",
+    /** Optional pinned host keys ("ssh-ed25519 AAAA..."), one per entry. */
+    val hostKeys: List<String> = emptyList(),
 )
 
 @Serializable
@@ -96,6 +124,8 @@ data class ServerProfile(
     val secret: String = "",
     /** TUIC client UUID (userinfo user part). Empty for other protocols. */
     val uuid: String = "",
+    /** Username for SOCKS5 / HTTP / SSH. */
+    val username: String = "",
     val method: String = "", // shadowsocks cipher, e.g. aes-128-gcm
     val transport: Transport = Transport.TCP,
     val security: Security = Security.NONE,
@@ -116,6 +146,7 @@ data class ServerProfile(
     val wireGuard: WireGuardParams? = null,
     val hysteria2: Hysteria2Params? = null,
     val tuic: TuicParams? = null,
+    val ssh: SshParams? = null,
     val subscriptionId: String? = null,
     val latencyMs: Int? = null,
     val fragment: FragmentSettings = FragmentSettings(),
@@ -160,7 +191,12 @@ data class SubscriptionGroup(
     val lastUpdatedEpochMs: Long = 0,
     /** From the `Subscription-Userinfo` response header, when the panel sends it. */
     val userInfo: SubscriptionInfo? = null,
-)
+    /** Included in automatic subscription updates. */
+    val enabled: Boolean = true,
+) {
+    /** A user-made group (no URL) rather than a fetched subscription. */
+    val isLocal: Boolean get() = url.isBlank()
+}
 
 /** Parsed `Subscription-Userinfo: upload=..; download=..; total=..; expire=..` (bytes / epoch s). */
 @Serializable
@@ -183,4 +219,22 @@ fun Long.formatBytes(): String {
     var i = 0
     while (v >= 1024 && i < units.lastIndex) { v /= 1024; i++ }
     return if (i == 0) "${this} B" else String.format(java.util.Locale.US, "%.1f %s", v, units[i])
+}
+
+fun Long.formatSpeed(): String = if (this <= 0) "0 B/s" else "${formatBytes()}/s"
+
+/** First flag emoji (two regional-indicator symbols) in a server name, if any. */
+fun String.flagEmoji(): String? {
+    val cps = codePoints().toArray()
+    for (i in 0 until cps.size - 1) {
+        val a = cps[i]; val b = cps[i + 1]
+        if (a in 0x1F1E6..0x1F1FF && b in 0x1F1E6..0x1F1FF) return String(intArrayOf(a, b), 0, 2)
+    }
+    return null
+}
+
+/** Name with a leading flag emoji removed (the flag is shown separately). */
+fun String.withoutFlag(): String {
+    val flag = flagEmoji() ?: return this
+    return replaceFirst(flag, "").trim()
 }

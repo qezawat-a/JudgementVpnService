@@ -54,7 +54,7 @@ class ConfigGeneratorTest {
         assertTrue(text.contains("\"type\":\"urltest\""))
         assertTrue(text.contains("reality"))
         assertTrue(text.contains("\"type\":\"wireguard\"")) // endpoint
-        assertTrue(text.contains("dns.google"))
+        assertTrue(text.contains("\"remote\""))
     }
 
     @Test

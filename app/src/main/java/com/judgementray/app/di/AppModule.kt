@@ -24,6 +24,7 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "judgement_ray.db")
+            .addMigrations(com.judgementray.app.data.local.MIGRATION_1_2)
             .build()
 
     @Provides

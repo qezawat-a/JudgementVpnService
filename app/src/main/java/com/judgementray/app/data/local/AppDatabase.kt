@@ -49,6 +49,15 @@ interface ProfileDao {
     @Query("UPDATE profiles SET latencyMs = :ms WHERE id = :id")
     suspend fun setLatency(id: String, ms: Int?)
 
+    @Query("UPDATE profiles SET latencyMs = NULL WHERE id IN (:ids)")
+    suspend fun clearLatency(ids: List<String>)
+
+    @Query("SELECT * FROM profiles ORDER BY name ASC")
+    suspend fun all(): List<ProfileEntity>
+
+    @Query("DELETE FROM profiles WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
     /** Atomically swap a subscription's nodes (no empty list flash / half state on failure). */
     @Transaction
     suspend fun replaceSubscription(subId: String, profiles: List<ProfileEntity>) {
@@ -64,6 +73,8 @@ data class SubscriptionEntity(
     val url: String,
     val lastUpdatedEpochMs: Long,
     val payloadJson: String?,
+    /** Included in automatic updates (added in schema v2). */
+    @ColumnInfo(defaultValue = "1") val enabled: Boolean = true,
 )
 
 @Dao
@@ -79,11 +90,14 @@ interface SubscriptionDao {
 
     @Query("DELETE FROM subscriptions WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("SELECT * FROM subscriptions ORDER BY name ASC")
+    suspend fun all(): List<SubscriptionEntity>
 }
 
 @Database(
     entities = [ProfileEntity::class, SubscriptionEntity::class],
-    version = 1,
+    version = 2,
     // exportSchema=false: no schemaLocation KSP arg configured; flip to true
     // (with room.schemaLocation) once migration tests exist.
     exportSchema = false,
@@ -91,6 +105,13 @@ interface SubscriptionDao {
 abstract class AppDatabase : RoomDatabase() {
     abstract fun profileDao(): ProfileDao
     abstract fun subscriptionDao(): SubscriptionDao
+}
+
+/** v1 -> v2: subscriptions.enabled (auto-update toggle). Keeps every server. */
+val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE subscriptions ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+    }
 }
 
 private val profileJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -114,9 +135,11 @@ fun SubscriptionGroup.toEntity(): SubscriptionEntity = SubscriptionEntity(
     id = id, name = name, url = url,
     lastUpdatedEpochMs = lastUpdatedEpochMs,
     payloadJson = userInfo?.let { profileJson.encodeToString(SubscriptionInfo.serializer(), it) },
+    enabled = enabled,
 )
 
 fun SubscriptionEntity.toGroup(): SubscriptionGroup = SubscriptionGroup(
     id = id, name = name, url = url, lastUpdatedEpochMs = lastUpdatedEpochMs,
-    userInfo = payloadJson?.let { profileJson.decodeFromString(SubscriptionInfo.serializer(), it) },
+    userInfo = payloadJson?.let { runCatching { profileJson.decodeFromString(SubscriptionInfo.serializer(), it) }.getOrNull() },
+    enabled = enabled,
 )

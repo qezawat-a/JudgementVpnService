@@ -10,16 +10,24 @@ import androidx.work.Configuration
 import com.judgementray.app.work.SubscriptionUpdateWorker
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class JudgementRayApp : Application(), Configuration.Provider {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var preferences: com.judgementray.app.data.local.AppPreferences
+
+    private val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
     override fun onCreate() {
         super.onCreate()
         setupCore()
-        SubscriptionUpdateWorker.enqueue(this)
+        appScope.launch {
+            val hours = preferences.subscriptionUpdateHours.first()
+            SubscriptionUpdateWorker.schedule(this@JudgementRayApp, hours, replace = false)
+        }
     }
 
     /** One-time sing-box (libbox) init: working dirs + Go runtime quirks. */

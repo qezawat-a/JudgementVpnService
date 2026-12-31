@@ -39,7 +39,6 @@ fun DashboardScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val subscriptions by viewModel.subscriptions.collectAsState()
     val selected by viewModel.selectedProfile.collectAsState()
     val smart by viewModel.smartMode.collectAsState()
-    val fragment by viewModel.tlsFragment.collectAsState()
     val phase by VpnState.phase.collectAsState()
     val stats by VpnState.stats.collectAsState()
     val node by VpnState.currentNode.collectAsState()
@@ -123,6 +122,11 @@ fun DashboardScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                 Text("↑ ${stats.uploadBps.formatBytes()}/s")
                 Text("↓ ${stats.downloadBps.formatBytes()}/s")
             }
+            Text(
+                "Session ↑ ${stats.uploadTotal.formatBytes()}  ↓ ${stats.downloadTotal.formatBytes()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             SpeedGraph(history)
         }
         error?.let {
@@ -143,17 +147,6 @@ fun DashboardScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                         )
                     }
                     Switch(checked = smart, onCheckedChange = { viewModel.setSmartMode(it) })
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Anti-filter (TLS fragment)", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Splits the TLS handshake so filtering can't read it. Keep on in Iran.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = fragment, onCheckedChange = { viewModel.setTlsFragment(it) })
                 }
                 if (phase != ConnectionPhase.DISCONNECTED) {
                     Text(

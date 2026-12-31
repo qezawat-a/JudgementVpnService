@@ -33,7 +33,7 @@ object XrayJsonGenerator : ConfigGenerator {
                     })
                     add(buildJsonObject {
                         putJsonArray("domains") { add("geosite:cn"); add("geosite:private") }
-                        put("address", options.directDns); put("port", 53); put("tag", "direct-dns")
+                        put("address", options.directDns.takeUnless { it.equals("local", true) || it.isBlank() } ?: "localhost"); put("port", 53); put("tag", "direct-dns")
                     })
                 }
             })
@@ -46,7 +46,7 @@ object XrayJsonGenerator : ConfigGenerator {
                         put("udp", true); put("auth", "noauth")
                     })
                     put("sniffing", buildJsonObject {
-                        put("enabled", options.sniffing)
+                        put("enabled", options.engine.sniffing)
                         putJsonArray("destOverride") { add("http"); add("tls"); add("quic") }
                     })
                 })
@@ -177,7 +177,17 @@ object XrayJsonGenerator : ConfigGenerator {
                     putJsonArray("reserved") { w.reserved.forEach { add(it) } }
                 }
             }
-            Protocol.HYSTERIA2, Protocol.TUIC ->
+            Protocol.SOCKS, Protocol.HTTP -> putJsonArray("servers") {
+                add(buildJsonObject {
+                    put("address", p.effectiveAddress); put("port", p.port)
+                    if (p.username.isNotBlank() || p.secret.isNotBlank()) {
+                        putJsonArray("users") {
+                            add(buildJsonObject { put("user", p.username); put("pass", p.secret) })
+                        }
+                    }
+                })
+            }
+            Protocol.HYSTERIA2, Protocol.TUIC, Protocol.SSH ->
                 // Xray-core has no Hy2/TUIC outbound. Consume sing-box for those
                 // (the app's default engine); exported Xray configs skip them
                 // loudly instead of emitting an invalid outbound.
@@ -186,7 +196,11 @@ object XrayJsonGenerator : ConfigGenerator {
     }
 
     private fun streamSettings(p: ServerProfile): JsonObject = buildJsonObject {
-        put("network", p.transport.name.lowercase())
+        put("network", when (p.transport) {
+            Transport.H2 -> "h2"
+            Transport.HTTP_UPGRADE -> "httpupgrade"
+            else -> p.transport.name.lowercase()
+        })
         when (p.transport) {
             Transport.WS -> put("wsSettings", buildJsonObject {
                 put("path", p.path ?: "/")
@@ -211,6 +225,11 @@ object XrayJsonGenerator : ConfigGenerator {
                 put("mtu", 1350); put("tti", 50)
                 put("uplinkCapacity", 12); put("downlinkCapacity", 12)
                 putJsonArray("header") { add(buildJsonObject { put("type", "none") }) }
+            })
+            Transport.H2 -> put("httpSettings", buildJsonObject {
+                put("path", p.path ?: "/")
+                val host = p.effectiveHost
+                if (!host.isNullOrBlank()) putJsonArray("host") { add(host) }
             })
             Transport.TCP -> Unit
         }

@@ -114,7 +114,7 @@ object SystemDns : LocalDNSTransport {
 
     override fun exchange(ctx: ExchangeContext, message: ByteArray) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) error("raw DNS needs Android 10")
-        val network = UnderlyingNetwork.current ?: error("no underlying network")
+        val network = UnderlyingNetwork.current ?: UnderlyingNetwork.connectivity().activeNetwork ?: error("no underlying network")
         val latch = CountDownLatch(1)
         val signal = CancellationSignal()
         ctx.onCancel { signal.cancel() }
@@ -136,7 +136,7 @@ object SystemDns : LocalDNSTransport {
     }
 
     override fun lookup(ctx: ExchangeContext, network: String, domain: String) {
-        val net = UnderlyingNetwork.current ?: error("no underlying network")
+        val net = UnderlyingNetwork.current ?: UnderlyingNetwork.connectivity().activeNetwork ?: error("no underlying network")
         val all = try {
             net.getAllByName(domain).toList()
         } catch (_: UnknownHostException) {
