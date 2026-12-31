@@ -44,5 +44,17 @@
 
         <!-- WorkManager's SystemJobService is contributed by the library
              manifest; declaring it again here causes a merger conflict. -->
+        <!-- JudgementRayApp implements Configuration.Provider (HiltWorkerFactory),
+             so WorkManager uses on-demand initialization: remove its
+             auto-initializer (required by WorkManager 2.9+). -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>
