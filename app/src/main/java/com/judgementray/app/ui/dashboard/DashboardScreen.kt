@@ -30,10 +30,11 @@ fun DashboardScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     val perApp by viewModel.perAppProxy.collectAsState()
     val context = LocalContext.current
 
+    val vpnError by VpnState.error.collectAsState()
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) viewModel.connect()
+        if (result.resultCode == android.app.Activity.RESULT_OK) viewModel.connectSmart()
     }
 
     // Live speed history (1 sample/s feed from the service via VpnState).
@@ -73,19 +74,30 @@ fun DashboardScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
 
         SpeedGraph(history = history)
 
+        vpnError?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+
         Button(
             onClick = {
                 if (connected) viewModel.disconnect()
                 else {
                     val prepare = viewModel.vpnPrepareIntent()
-                    if (prepare == null) viewModel.connect() else permissionLauncher.launch(prepare)
+                    if (prepare == null) viewModel.connectSmart() else permissionLauncher.launch(prepare)
                 }
             },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             colors = if (connected) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             else ButtonDefaults.buttonColors(),
         ) {
-            Text(if (connected) "Disconnect" else "Connect", style = MaterialTheme.typography.titleMedium)
+            Text(if (connected) "Disconnect" else "Smart Connect", style = MaterialTheme.typography.titleMedium)
+        }
+        if (!connected) {
+            Text(
+                "Smart Connect probes all your servers and connects to the fastest reachable one.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         HorizontalDivider()

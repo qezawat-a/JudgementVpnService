@@ -22,6 +22,15 @@ val relStorePass = System.getenv("KEY_STORE_PASSWORD") ?: project.findProperty("
 val relKeyPass = System.getenv("KEY_PASSWORD") ?: project.findProperty("KEY_PASSWORD")?.toString()
 val hasSigning = !relKeystorePath.isNullOrBlank() && File(relKeystorePath).exists()
 
+// Native core: CI builds app/libs/libbox.aar with gomobile (sing-box) before
+// assembling. When the .aar is present, the real SingBoxLibboxBridge compiles
+// against it; locally (no .aar) the stub factory is used so the app still
+// builds. -PEXCLUDE_LIBBOX_BRIDGE=true forces the stub (used on the first
+// CI run that only builds+dumps the libbox API via javap).
+val libboxAar = file("libs/libbox.aar")
+val excludeLibboxBridge = !libboxAar.exists()
+    || project.findProperty("EXCLUDE_LIBBOX_BRIDGE")?.toString() == "true"
+
 android {
     namespace = "com.judgementray.app"
     compileSdk = 35
@@ -44,6 +53,16 @@ android {
             reset()
             include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = true
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            if (excludeLibboxBridge) {
+                java.exclude("com/judgementray/app/vpn/SingBoxLibboxBridge.kt")
+            } else {
+                java.exclude("com/judgementray/app/vpn/CoreBridgeFactoryStub.kt")
+            }
         }
     }
 
@@ -114,11 +133,12 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.zxing.core)
 
-    // Native cores are NOT Maven artifacts. Build them with gomobile and drop
-    // the .aar files into app/libs (see docs/CORE_BUILD.md):
-    //   implementation(files("libs/libbox.aar"))   // sing-box (preferred engine)
-    //   implementation(files("libs/libv2ray.aar")) // Xray-core (alternative engine)
-    // The Kotlin code compiles without them behind the CoreBridge interface.
+    // Native core: sing-box libbox.aar built by gomobile (CI does this; see
+    // docs/CORE_BUILD.md). Included only when present so local builds without
+    // it use the stub bridge and still compile.
+    if (!excludeLibboxBridge && libboxAar.exists()) {
+        implementation(files(libboxAar))
+    }
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -162,6 +162,40 @@ class MainViewModel @Inject constructor(
     fun connect() = viewModelScope.launch {
         val profile = selectedProfile.value
         if (profile == null) { _message.value = "Import a profile first"; return@launch }
+        startWithProfile(profile)
+    }
+
+    /**
+     * Smart Connect: probe every profile (TCP handshake), store latencies,
+     * then connect through the fastest reachable one. UDP-only protocols
+     * (WireGuard/Hysteria2/TUIC) cannot be TCP-probed, so they get a neutral
+     * score instead of being excluded -- the core's own URL-test can refine
+     * them once connected.
+     */
+    fun connectSmart() = viewModelScope.launch {
+        val all = profiles.value
+        if (all.isEmpty()) { _message.value = "Import a profile or subscription first"; return@launch }
+        _message.value = "Smart Connect: testing ${all.size} server(s)…"
+        val results = latencyTester.testAll(all) { id, ms ->
+            viewModelScope.launch { profileDao.setLatency(id, ms) }
+        }
+        fun score(p: ServerProfile): Int {
+            val ms = results[p.id]
+            if (ms != null) return ms
+            val udpOnly = p.protocol in listOf(Protocol.WIREGUARD, Protocol.HYSTERIA2, Protocol.TUIC)
+            return if (udpOnly) 150 else Int.MAX_VALUE
+        }
+        val best = all.minByOrNull(::score)?.takeIf { score(it) != Int.MAX_VALUE }
+        if (best == null) {
+            _message.value = "Smart Connect: no server reachable (all probes timed out)"
+            return@launch
+        }
+        preferences.setSelectedProfileId(best.id)
+        _message.value = "Smart Connect: ${best.name} (${results[best.id]?.let { "$it ms" } ?: "UDP, unprobed"})"
+        startWithProfile(best)
+    }
+
+    private suspend fun startWithProfile(profile: ServerProfile) {
         runCatching {
             val config = SingBoxGenerator.generate(
                 listOf(profile),
