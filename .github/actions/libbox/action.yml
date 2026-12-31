@@ -1,0 +1,32 @@
+name: Build or restore libbox.aar
+description: sing-box Android core (gomobile), cached per sing-box version
+inputs:
+  sing-box-version:
+    default: "1.12.25"
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: app/libs/libbox.aar
+        key: libbox-${{ inputs.sing-box-version }}-arm-arm64-amd64-v1
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/setup-go@v5
+      with:
+        go-version: "1.24"
+        cache: false
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # `yes` dies with SIGPIPE when sdkmanager exits; don't let pipefail see it.
+        (yes || true) | sdkmanager --install "ndk;28.0.13004108" > /dev/null
+        test -d "$ANDROID_HOME/ndk/28.0.13004108" || { echo "::error::NDK install failed"; exit 1; }
+        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.0.13004108"
+        SING_BOX_VERSION="${{ inputs.sing-box-version }}" ./scripts/build-libbox.sh
+    - if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: app/libs/libbox.aar
+        key: ${{ steps.cache.outputs.cache-primary-key }}

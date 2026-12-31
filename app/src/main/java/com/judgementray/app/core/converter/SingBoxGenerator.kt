@@ -17,6 +17,8 @@ object SingBoxGenerator : ConfigGenerator {
         require(profiles.isNotEmpty()) { "No profiles to export" }
         val ps = profiles.map(options::effective).withUniqueNames()
         val names = ps.map { it.name }
+        val defaultTag = options.preferredProfileId
+            ?.let { id -> ps.firstOrNull { it.id == id }?.name } ?: "⚡ Auto"
 
         val root = buildJsonObject {
             put("log", buildJsonObject { put("level", "info"); put("timestamp", true) })
@@ -52,20 +54,27 @@ object SingBoxGenerator : ConfigGenerator {
 
             putJsonArray("outbounds") {
                 ps.filter { it.protocol != Protocol.WIREGUARD }.forEach { p -> add(outbound(p)) }
+                // Smart group: sing-box probes every server through the tunnel,
+                // uses the fastest, and switches automatically when it dies.
                 add(buildJsonObject {
                     put("type", "urltest"); put("tag", "⚡ Auto")
                     putJsonArray("outbounds") { names.forEach { add(it) } }
-                    put("url", "https://www.gstatic.com/generate_204"); put("interval", "5m")
+                    put("url", "https://www.gstatic.com/generate_204")
+                    put("interval", "3m"); put("tolerance", 50)
+                    put("idle_timeout", "30m")
+                    put("interrupt_exist_connections", true)
                 })
                 add(buildJsonObject {
                     put("type", "selector"); put("tag", "🚀 Proxy")
                     putJsonArray("outbounds") {
                         add("⚡ Auto"); names.forEach { add(it) }
                     }
-                    put("default", "⚡ Auto")
+                    put("default", defaultTag)
+                    put("interrupt_exist_connections", true)
                 })
+                // (No legacy `block` outbound: deprecated in 1.11, removed in 1.13;
+                //  rule actions replace it.)
                 add(buildJsonObject { put("type", "direct"); put("tag", "direct") })
-                add(buildJsonObject { put("type", "block"); put("tag", "block") })
             }
 
             putJsonArray("inbounds") {
@@ -73,8 +82,8 @@ object SingBoxGenerator : ConfigGenerator {
                     add(buildJsonObject {
                         put("type", "tun"); put("tag", "tun-in")
                         putJsonArray("address") { add("172.19.0.1/30"); add("fd00::1/126") }
-                        put("mtu", 1500); put("auto_route", true); put("strict_route", true)
-                        put("stack", "system")
+                        put("mtu", 9000); put("auto_route", true); put("strict_route", true)
+                        put("stack", "mixed")
                     })
                 } else {
                     add(buildJsonObject {
@@ -93,6 +102,11 @@ object SingBoxGenerator : ConfigGenerator {
                             put("action", "sniff")
                         })
                     }
+                    // DNS from apps (to the TUN's DNS address) must be answered by
+                    // the core's DNS module, or nothing resolves while connected.
+                    add(buildJsonObject {
+                        put("protocol", "dns"); put("action", "hijack-dns")
+                    })
                     add(buildJsonObject {
                         put("ip_is_private", true); put("outbound", "direct")
                     })
@@ -101,11 +115,14 @@ object SingBoxGenerator : ConfigGenerator {
                     put("server", "direct"); put("rewrite_ttl", 30)
                 })
             })
-            put("experimental", buildJsonObject {
-                put("clash_api", buildJsonObject {
-                    put("external_controller", "127.0.0.1:9090")
+            if (options.clashApiPort > 0) {
+                put("experimental", buildJsonObject {
+                    put("clash_api", buildJsonObject {
+                        put("external_controller", "127.0.0.1:${options.clashApiPort}")
+                        put("secret", options.clashApiSecret)
+                    })
                 })
-            })
+            }
         }
         return prettyJson.encodeToString(JsonElement.serializer(), root)
     }
@@ -218,10 +235,11 @@ object SingBoxGenerator : ConfigGenerator {
                     put("public_key", w.peerPublicKey)
                     w.preSharedKey?.let { put("pre_shared_key", it) }
                     putJsonArray("allowed_ips") { add("0.0.0.0/0"); add("::/0") }
+                    // sing-box 1.11+ endpoints take `reserved` per peer.
+                    if (w.reserved.isNotEmpty()) {
+                        putJsonArray("reserved") { w.reserved.forEach { add(JsonPrimitive(it)) } }
+                    }
                 })
-            }
-            if (w.reserved.isNotEmpty()) {
-                putJsonArray("reserved") { w.reserved.forEach { add(JsonPrimitive(it)) } }
             }
         }
     }

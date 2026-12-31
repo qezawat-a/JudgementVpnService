@@ -41,9 +41,9 @@ fun JudgementRayRoot() {
     }
 
     val destinations = listOf(
-        Dest("dashboard", "Dashboard", Icons.Filled.Home),
-        Dest("profiles", "Profiles", Icons.Filled.List),
-        Dest("converter", "Converter", Icons.Filled.SwapHoriz),
+        Dest("dashboard", "Connect", Icons.Filled.Home),
+        Dest("profiles", "Servers", Icons.Filled.List),
+        Dest("converter", "Tools", Icons.Filled.SwapHoriz),
     )
 
     Scaffold(

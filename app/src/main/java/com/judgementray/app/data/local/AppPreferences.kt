@@ -24,6 +24,7 @@ class AppPreferences @Inject constructor(
         val PATTERN_IHA = booleanPreferencesKey("patterniha_mask")
         val REMOTE_DNS = stringPreferencesKey("remote_dns")
         val DIRECT_DNS = stringPreferencesKey("direct_dns")
+        val SMART_MODE = booleanPreferencesKey("smart_mode")
     }
 
     val selectedProfileId: Flow<String?> =
@@ -39,6 +40,13 @@ class AppPreferences @Inject constructor(
         context.dataStore.data.map { it[Keys.REMOTE_DNS] ?: "https://dns.google/dns-query" }
     val directDns: Flow<String> =
         context.dataStore.data.map { it[Keys.DIRECT_DNS] ?: "223.5.5.5" }
+
+    /** Smart connect (default): sing-box picks the fastest server and fails over. */
+    val smartMode: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.SMART_MODE] ?: true }
+
+    suspend fun setSmartMode(enabled: Boolean) =
+        context.dataStore.edit { it[Keys.SMART_MODE] = enabled }
 
     suspend fun setSelectedProfileId(id: String?) =
         context.dataStore.edit { if (id == null) it.remove(Keys.SELECTED_PROFILE_ID) else it[Keys.SELECTED_PROFILE_ID] = id }

@@ -11,7 +11,7 @@ engines (sing-box primary, Xray-core alternative).
 | 1 | Gradle (version catalog), Clean Architecture packages, Room, DataStore, Hilt, WorkManager, OkHttp | ✅ scaffolded |
 | 2 | `ServerProfile` model + parsers for `vless://`, `trojan://`, `vmess://`, `ss://`, `wg://`, `hy2://`, `tuic://`; subscription (base64/plain) + `Subscription-Userinfo` parsing | ✅ tested (14 unit tests) |
 | 3 | Converter engine: Clash Meta YAML, sing-box JSON, Xray JSON, URI/base64 export; Cloudflare bulk override; Patterniha/TLS Fragment (Xray) | ✅ tested |
-| 4 | **Connection**: `VpnService` TUN opener + sing-box `libbox` bridge (CI builds `libbox.aar` via gomobile), Smart Connect (auto-pick fastest reachable server), Compose dashboard/profiles/converter UI | 🚧 in progress — bridge finalized against the CI `javap` API dump, then enabled in release builds |
+| 4 | **Connection**: `VpnService` implements sing-box `libbox` `PlatformInterface` (CI builds `libbox.aar` v1.12.25 via gomobile); **Smart connect**: every server goes into a sing-box `urltest` group that picks the fastest and fails over automatically; Home = add subscription/config + one Connect button | ✅ |
 | 5 | Clash-YAML subscription import, Settings screen (per-app bypass editor, DNS), URL-delay through a running core, core traffic stats | ⏳ roadmap |
 
 ## Honest limitations (read before building)

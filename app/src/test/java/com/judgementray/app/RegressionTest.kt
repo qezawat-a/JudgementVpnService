@@ -66,4 +66,31 @@ class RegressionTest {
         val json = SingBoxGenerator.generate(listOf(p), GeneratorOptions(tunEnabled = true))
         assertTrue(json.contains("20000:30000"))
     }
+
+    @Test
+    fun `engine config hijacks dns, has no legacy block outbound and smart default`() {
+        val json = SingBoxGenerator.generate(
+            listOf(vless("a.example.com", "A"), vless("b.example.com", "B")),
+            GeneratorOptions(tunEnabled = true, clashApiPort = 23456, clashApiSecret = "s"),
+        )
+        val root = Json.parseToJsonElement(json).jsonObject
+        val rules = root["route"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(rules.any { it["action"]?.jsonPrimitive?.content == "hijack-dns" })
+        val outbounds = root["outbounds"]!!.jsonArray.map { it.jsonObject }
+        assertFalse(outbounds.any { it["type"]?.jsonPrimitive?.content == "block" })
+        val selector = outbounds.first { it["type"]?.jsonPrimitive?.content == "selector" }
+        assertEquals("⚡ Auto", selector["default"]!!.jsonPrimitive.content)
+        assertTrue(json.contains("127.0.0.1:23456"))
+    }
+
+    @Test
+    fun `manual mode starts the selector on the chosen server`() {
+        val a = vless("a.example.com", "A"); val b = vless("b.example.com", "B")
+        val json = SingBoxGenerator.generate(
+            listOf(a, b), GeneratorOptions(tunEnabled = true, preferredProfileId = b.id),
+        )
+        val selector = Json.parseToJsonElement(json).jsonObject["outbounds"]!!.jsonArray
+            .map { it.jsonObject }.first { it["type"]?.jsonPrimitive?.content == "selector" }
+        assertEquals("B", selector["default"]!!.jsonPrimitive.content)
+    }
 }
