@@ -181,5 +181,5 @@ fun Long.formatBytes(): String {
     var v = toDouble()
     var i = 0
     while (v >= 1024 && i < units.lastIndex) { v /= 1024; i++ }
-    return if (i == 0) "${this} B" else "%.1f %s".format(v, units[i])
+    return if (i == 0) "${this} B" else String.format(java.util.Locale.US, "%.1f %s", v, units[i])
 }

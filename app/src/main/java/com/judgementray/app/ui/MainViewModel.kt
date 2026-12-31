@@ -105,8 +105,8 @@ class MainViewModel @Inject constructor(
     fun refreshSubscription(sub: SubscriptionGroup) = viewModelScope.launch {
         runCatching {
             val fetched = fetcher.fetch(sub.url, sub.id)
-            profileDao.deleteBySubscription(sub.id)
-            profileDao.upsertAll(fetched.profiles.map { it.toEntity() })
+            check(fetched.profiles.isNotEmpty()) { "Subscription returned no profiles" }
+            profileDao.replaceSubscription(sub.id, fetched.profiles.map { it.toEntity() })
             subscriptionDao.upsert(
                 sub.copy(
                     lastUpdatedEpochMs = System.currentTimeMillis(),
@@ -126,17 +126,23 @@ class MainViewModel @Inject constructor(
         if (_testing.value) return
         viewModelScope.launch {
             _testing.value = true
-            latencyTester.testAll(profiles.value) { id, ms ->
-                viewModelScope.launch { profileDao.setLatency(id, ms) }
+            try {
+                latencyTester.testAll(profiles.value) { id, ms ->
+                    viewModelScope.launch { profileDao.setLatency(id, ms) }
+                }
+            } finally {
+                _testing.value = false
             }
-            _testing.value = false
         }
     }
 
     fun selectLowestLatency() = viewModelScope.launch {
-        val best = latencyTester.lowestLatency(profiles.value)
-        if (best != null) selectProfile(best)
-        _message.value = best?.let { "Fastest: ${it.name} (${it.latencyMs} ms)" } ?: "All probes failed"
+        val results = latencyTester.testAll(profiles.value)
+        results.forEach { (id, ms) -> profileDao.setLatency(id, ms) }
+        val best = results.entries.filter { it.value != null }.minByOrNull { it.value!! }
+        val profile = best?.let { b -> profiles.value.firstOrNull { it.id == b.key } }
+        if (profile != null) preferences.setSelectedProfileId(profile.id)
+        _message.value = if (profile != null) "Fastest: ${profile.name} (${best.value} ms)" else "All probes failed"
     }
 
     /** Bulk-apply a Cloudflare address/SNI/Host override to a whole subscription. */

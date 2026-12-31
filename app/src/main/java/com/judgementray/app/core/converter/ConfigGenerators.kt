@@ -33,6 +33,25 @@ data class GeneratorOptions(
 
 val prettyJson = Json { prettyPrint = true; encodeDefaults = true }
 
+/**
+ * Subscriptions routinely contain several nodes with the same remark. Every
+ * exporter uses the name as the outbound/proxy tag, and sing-box, Xray and
+ * Mihomo all refuse to start on duplicate tags, so suffix repeats: "A", "A (2)".
+ * Names that collide with built-in tags are suffixed too.
+ */
+internal fun List<ServerProfile>.withUniqueNames(): List<ServerProfile> {
+    val reserved = setOf("direct", "block", "fragment", "dns-out", "DIRECT", "REJECT", "⚡ Auto", "🚀 Proxy", "♻️ Fallback")
+    val used = HashSet<String>()
+    return map { p ->
+        val base = p.name.ifBlank { "${p.protocol.name.lowercase()}@${p.address}" }
+        var candidate = base
+        var n = 1
+        while (candidate in used || candidate in reserved) { n++; candidate = "$base ($n)" }
+        used += candidate
+        if (candidate == p.name) p else p.copy(name = candidate)
+    }
+}
+
 interface ConfigGenerator {
     fun generate(profiles: List<ServerProfile>, options: GeneratorOptions = GeneratorOptions()): String
 }
@@ -52,7 +71,7 @@ object ClashYamlGenerator : ConfigGenerator {
 
     override fun generate(profiles: List<ServerProfile>, options: GeneratorOptions): String {
         require(profiles.isNotEmpty()) { "No profiles to export" }
-        val ps = profiles.map(options::effective)
+        val ps = profiles.map(options::effective).withUniqueNames()
         val names = ps.map { it.name }
         val sb = StringBuilder()
         fun line(s: String = "") { sb.append(s).append('\n') }

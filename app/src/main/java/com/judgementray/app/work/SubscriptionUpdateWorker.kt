@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Periodic subscription refresh. Enqueued by JudgementRayApp on first run;
- * [REPLACE] policy keeps exactly one schedule. Requires network.
+ * [ExistingPeriodicWorkPolicy.KEEP] keeps exactly one schedule. Requires network.
  */
 @HiltWorker
 class SubscriptionUpdateWorker @AssistedInject constructor(
@@ -34,8 +34,7 @@ class SubscriptionUpdateWorker @AssistedInject constructor(
             runCatching {
                 val fetched = fetcher.fetch(sub.url, sub.id)
                 check(fetched.profiles.isNotEmpty()) { "Empty subscription" }
-                profileDao.deleteBySubscription(sub.id)
-                profileDao.upsertAll(fetched.profiles.map { it.toEntity() })
+                profileDao.replaceSubscription(sub.id, fetched.profiles.map { it.toEntity() })
                 subscriptionDao.upsert(
                     sub.copy(
                         lastUpdatedEpochMs = System.currentTimeMillis(),

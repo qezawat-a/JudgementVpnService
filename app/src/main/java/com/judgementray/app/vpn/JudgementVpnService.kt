@@ -3,10 +3,13 @@ package com.judgementray.app.vpn
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.VpnService
+import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -30,6 +33,7 @@ class JudgementVpnService : VpnService() {
     private var tunFd: ParcelFileDescriptor? = null
     private var bridge: CoreBridge? = null
     private var statsJob: Job? = null
+    private var startJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = super.onBind(intent)
 
@@ -39,26 +43,46 @@ class JudgementVpnService : VpnService() {
         }
         val configJson = intent?.getStringExtra(EXTRA_CONFIG_JSON).orEmpty()
         val profileName = intent?.getStringExtra(EXTRA_PROFILE_NAME)
+        // Started via startForegroundService(): startForeground() MUST be called
+        // before returning, even when we bail out, or Android 12+ crashes the app
+        // with ForegroundServiceDidNotStartInTimeException.
+        goForeground(profileName)
         if (configJson.isBlank()) {
-            stopSelf(); return START_NOT_STICKY
+            // e.g. a system restart with a null intent: nothing to reconnect to.
+            shutdown(); stopSelf(); return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, buildNotification(profileName))
-        scope.launch {
+        startJob?.cancel()
+        startJob = scope.launch {
+            // Reconnect/switch profile: tear the previous tunnel down first so the
+            // old TUN fd and core don't leak.
+            stopCore()
             runCatching {
                 val fd = establishTun()
                 val engine = SingBoxBridge()
                 bridge = engine
-                engine.start(configJson, fd.detachFd())
+                // Keep ownership of the ParcelFileDescriptor (no detachFd): closing
+                // it in shutdown() is what actually tears the VPN interface down.
+                engine.start(configJson, fd.fd)
                 VpnState.setConnected(true, profileName)
                 pollStats(engine)
             }.onFailure { error ->
-                VpnState.setConnected(false)
-                stopSelf()
-                // Surface the failure instead of hanging in "connecting".
+                if (error is CancellationException) throw error
+                // Surface the failure instead of hanging in "connecting", and
+                // close the TUN so device traffic is not black-holed.
                 android.util.Log.e(TAG, "Core failed to start", error)
+                withContext(Dispatchers.Main) { shutdown(); stopSelf() }
             }
         }
-        return START_STICKY
+        // The config lives only in the start intent; a sticky restart would
+        // come back with a null intent and no way to reconnect.
+        return START_NOT_STICKY
+    }
+
+    private fun goForeground(profileName: String?) {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else 0
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(profileName), type)
     }
 
     override fun onRevoke() {
@@ -72,14 +96,35 @@ class JudgementVpnService : VpnService() {
         super.onDestroy()
     }
 
-    private fun shutdown() {
+    /** Stops the core and closes the TUN. Safe to call more than once. */
+    private suspend fun stopCore() {
         statsJob?.cancel()
-        scope.launch { runCatching { bridge?.stop() } }
+        statsJob = null
+        // Capture before clearing: the old code read the field inside a launched
+        // coroutine *after* nulling it, so the core was never actually stopped.
+        val old = bridge
         bridge = null
-        tunFd?.close()
+        runCatching { old?.stop() }
+        runCatching { tunFd?.close() }
+        tunFd = null
+    }
+
+    @OptIn(DelicateCoroutinesApi::class)
+    private fun shutdown() {
+        startJob?.cancel()
+        startJob = null
+        statsJob?.cancel()
+        statsJob = null
+        val old = bridge
+        bridge = null
+        // Not on [scope]: onDestroy() cancels it right after calling us.
+        if (old != null) {
+            GlobalScope.launch(Dispatchers.IO) { runCatching { old.stop() } }
+        }
+        runCatching { tunFd?.close() }
         tunFd = null
         VpnState.setConnected(false)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     }
 
     private suspend fun establishTun(): ParcelFileDescriptor {

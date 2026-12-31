@@ -90,7 +90,8 @@ object UriParser {
             realityPublicKey = q["pbk"],
             realityShortId = q["sid"],
             realitySpiderX = q["spx"],
-            serviceName = q["serviceName"] ?: q["authority"],
+            // `authority` is the gRPC :authority (a host), not the service name.
+            serviceName = q["serviceName"],
         )
     }
 
@@ -134,11 +135,18 @@ object UriParser {
                 decoded.substringBeforeLast("@") to decoded.substringAfterLast("@")
             }
         }
-        val cred = String(base64Decode(credB64), StandardCharsets.UTF_8)
+        // SIP002 allows plain percent-encoded userinfo (required for 2022-blake3
+        // ciphers): "method:password". Only base64-decode when there's no ':'.
+        val plainCred = decode(credB64)
+        val cred = if (plainCred.contains(":")) plainCred
+        else String(base64Decode(credB64), StandardCharsets.UTF_8)
         val method = cred.substringBefore(":")
         val password = cred.substringAfter(":", "")
-        val host = authority.substringBeforeLast(":").trim('[', ']')
-        val port = authority.substringAfterLast(":").toIntOrNull() ?: 8388
+        // Drop SIP002 "/?plugin=..." so the port parses instead of silently
+        // falling back to 8388.
+        val hostPort = authority.substringBefore("?").substringBefore("/")
+        val host = hostPort.substringBeforeLast(":").trim('[', ']')
+        val port = hostPort.substringAfterLast(":").toIntOrNull() ?: 8388
         return ServerProfile(
             name = name ?: "ss@$host",
             protocol = Protocol.SHADOWSOCKS,
@@ -154,8 +162,10 @@ object UriParser {
         val address = requireHost(uri, raw)
         val local = (q["address"] ?: q["localAddress"] ?: "172.16.0.2/32")
             .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        // Compared against lowercased keys, so every entry must be lowercase
+        // (the old "localAddress" never matched and leaked into `extra`).
         val known = setOf(
-            "publickey", "presharedkey", "privatekey", "address", "localAddress",
+            "publickey", "presharedkey", "privatekey", "address", "localaddress",
             "mtu", "reserved", "name"
         )
         return ServerProfile(
@@ -252,7 +262,6 @@ object UriParser {
                     "allowInsecure" to if (p.allowInsecure) "1" else null,
                     "pbk" to p.realityPublicKey, "sid" to p.realityShortId, "spx" to p.realitySpiderX,
                     "serviceName" to p.serviceName,
-                    "authority" to p.serviceName,
                 )
                 if (p.transport == Transport.TCP) params.remove("type")
                 "${scheme}://${encode(p.secret)}@${bracketHost}:${p.port}${q(params)}$name"

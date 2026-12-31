@@ -19,7 +19,7 @@ object XrayJsonGenerator : ConfigGenerator {
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     override fun generate(profiles: List<ServerProfile>, options: GeneratorOptions): String {
         require(profiles.isNotEmpty()) { "No profiles to export" }
-        val ps = profiles.map(options::effective)
+        val ps = profiles.map(options::effective).withUniqueNames()
 
         val root = buildJsonObject {
             put("log", buildJsonObject { put("loglevel", "warning") })
@@ -53,7 +53,11 @@ object XrayJsonGenerator : ConfigGenerator {
             }
 
             putJsonArray("outbounds") {
-                ps.forEachIndexed { index, p -> addAll(outboundChain(p, index)) }
+                // Each fragment-enabled profile chains to the same "fragment" tag;
+                // emit it once or Xray fails with a duplicate-tag error.
+                ps.flatMapIndexed { index, p -> outboundChain(p, index) }
+                    .distinctBy { (it["tag"] as? JsonPrimitive)?.content ?: it.toString() }
+                    .forEach { add(it) }
                 add(buildJsonObject {
                     put("tag", "direct"); put("protocol", "freedom")
                     put("settings", buildJsonObject {})
