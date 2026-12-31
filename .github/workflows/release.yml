@@ -133,6 +133,10 @@ jobs:
           V=1.12.25
           curl -sSL -o "$RUNNER_TEMP/sb.tgz" "https://github.com/SagerNet/sing-box/releases/download/v$V/sing-box-$V-linux-amd64.tar.gz"
           tar -xzf "$RUNNER_TEMP/sb.tgz" -C "$RUNNER_TEMP"
+          # Real Iran rule-sets for the LOCAL rule-set sample (iran-local.json).
+          mkdir -p app/build/singbox-samples/rules
+          curl -sSfL -o app/build/singbox-samples/rules/geoip-ir.srs https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ir.srs
+          curl -sSfL -o app/build/singbox-samples/rules/geosite-ir.srs https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ir.srs
           for f in app/build/singbox-samples/*.json; do
             echo "sing-box check $f"; "$RUNNER_TEMP/sing-box-$V-linux-amd64/sing-box" check -c "$f"
           done
