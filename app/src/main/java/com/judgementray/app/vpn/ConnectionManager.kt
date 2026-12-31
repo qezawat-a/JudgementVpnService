@@ -5,6 +5,7 @@ import android.net.VpnService
 import androidx.core.content.ContextCompat
 import com.judgementray.app.core.converter.GeneratorOptions
 import com.judgementray.app.core.converter.SingBoxGenerator
+import com.judgementray.app.core.converter.outboundTags
 import com.judgementray.app.core.model.EngineSettings
 import com.judgementray.app.core.model.ServerProfile
 import com.judgementray.app.data.local.AppPreferences
