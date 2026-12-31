@@ -144,7 +144,13 @@ jobs:
           echo "::add-mask::$STORE_PASS"; [ -n "$KEY_PASS" ] && echo "::add-mask::$KEY_PASS"
           if ! LIST="$(keytool -list -v -keystore "$KS" -storepass "$STORE_PASS" 2>&1)"; then
             echo "::error::Can't open the keystore: KEYSTORE_BASE64 or KEY_STORE_PASSWORD is wrong."
-            echo "$LIST" | head -5; exit 1
+            echo "$LIST" | head -5
+            # Safe diagnostics (no secret values): compare with `wc -c` / `sha256sum` of your .jks
+            echo "KEYSTORE_BASE64 length (chars, whitespace removed): $(printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | wc -c)"
+            echo "Decoded keystore size (bytes): $(wc -c < "$KS")"
+            echo "Decoded keystore sha256: $(sha256sum "$KS" | cut -d' ' -f1)"
+            echo "First bytes: $(head -c 4 "$KS" | od -An -tx1 | tr -d ' ')  (PKCS12 starts with 30 82, JKS with feedfeed)"
+            exit 1
           fi
           ALIASES="$(echo "$LIST" | sed -n 's/^Alias name: //p')"
           if ! echo "$ALIASES" | grep -qxF "$ALIAS"; then
