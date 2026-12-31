@@ -110,72 +110,21 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Set up Android SDK + NDK
+      - name: Set up Android SDK
         if: steps.ver.outputs.skip != 'true'
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-35 build-tools;35.0.0 ndk;26.3.11579264"
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: sing-box core (libbox.aar)
+        if: steps.ver.outputs.skip != 'true'
+        uses: ./.github/actions/libbox
 
       - name: Unit tests
         if: steps.ver.outputs.skip != 'true'
         run: |
           chmod +x ./gradlew
           ./gradlew :app:testDebugUnitTest --stacktrace
-
-      - name: Set up Go (for gomobile core build)
-        if: steps.ver.outputs.skip != 'true'
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.23"
-
-      - name: Cache Go build (gomobile)
-        if: steps.ver.outputs.skip != 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-libbox-${{ runner.os }}-v1
-          restore-keys: |
-            go-libbox-${{ runner.os }}-
-
-      # The actual VPN engine: sing-box compiled to libbox.aar via gomobile.
-      # Without this the app has no core and cannot tunnel any traffic.
-      - name: Build sing-box libbox.aar with gomobile
-        if: steps.ver.outputs.skip != 'true'
-        env:
-          SINGBOX_VERSION: v1.12.9
-        run: |
-          set -euo pipefail
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/26.3.11579264"
-          go install golang.org/x/mobile/cmd/gomobile@latest
-          export PATH="$PATH:$(go env GOPATH)/bin"
-          gomobile init
-          git clone --depth 1 --branch "$SINGBOX_VERSION" \
-            https://github.com/SagerNet/sing-box.git "$RUNNER_TEMP/sing-box"
-          mkdir -p "$GITHUB_WORKSPACE/app/libs"
-          cd "$RUNNER_TEMP/sing-box"
-          gomobile bind -target=android -androidapi 26 \
-            -tags "with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api" \
-            -ldflags="-s -w" \
-            -o "$GITHUB_WORKSPACE/app/libs/libbox.aar" \
-            ./experimental/libbox
-          ls -lh "$GITHUB_WORKSPACE/app/libs/"
-
-      - name: Dump libbox API (javap, source of truth for the bridge)
-        if: always() && steps.ver.outputs.skip != 'true'
-        continue-on-error: true
-        run: |
-          set -x
-          mkdir -p "$RUNNER_TEMP/libbox-classes" && cd "$RUNNER_TEMP/libbox-classes"
-          unzip -oq "$GITHUB_WORKSPACE/app/libs/libbox.aar" classes.jar
-          for c in Libbox SetupOptions BoxService PlatformInterface TunOptions \
-                   RoutePrefix RoutePrefixIterator StringIterator \
-                   NetworkInterface NetworkInterfaceIterator WIFIState \
-                   Notification InterfaceUpdateListener LocalDNSTransport StringBox; do
-            echo "===== io.nekohasekai.libbox.$c ====="
-            javap -classpath classes.jar "io.nekohasekai.libbox.$c" || true
-          done
 
       - name: Prepare release keystore (from secrets)
         if: steps.ver.outputs.skip != 'true' && env.HAS_SIGNING_SECRET == 'true'
@@ -217,13 +166,9 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          # Phase A: -PEXCLUDE_LIBBOX_BRIDGE=true builds the stub-bridge app
-          # while the javap dump above is used to finalize the real bridge.
-          # Phase B removes this flag so the app links libbox.aar for real.
           ./gradlew :app:bundleRelease :app:assembleRelease \
             -PAPP_VERSION_NAME="${{ steps.ver.outputs.version_name }}" \
             -PAPP_VERSION_CODE="${{ steps.ver.outputs.version_code }}" \
-            -PEXCLUDE_LIBBOX_BRIDGE=true \
             --stacktrace
 
       - name: Collect artifacts with friendly names

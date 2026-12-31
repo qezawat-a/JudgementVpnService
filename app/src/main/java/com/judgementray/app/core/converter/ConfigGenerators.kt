@@ -24,6 +24,11 @@ data class GeneratorOptions(
     val socksPort: Int = 10808,
     val tunEnabled: Boolean = false,
     val sniffing: Boolean = true,
+    /** sing-box only: local Clash API (stats + "which server is in use"); 0 = off. */
+    val clashApiPort: Int = 0,
+    val clashApiSecret: String = "",
+    /** sing-box only: profile id the selector starts on; null = "⚡ Auto" (smart). */
+    val preferredProfileId: String? = null,
 ) {
     fun effective(p: ServerProfile): ServerProfile = p.withOverrides(
         cf = cloudflare,

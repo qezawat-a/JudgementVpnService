@@ -31,11 +31,11 @@ class MainViewModel @Inject constructor(
 
     val profiles: StateFlow<List<ServerProfile>> = profileDao.observeAll()
         .map { entities -> entities.map { it.toProfile() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val subscriptions: StateFlow<List<SubscriptionGroup>> = subscriptionDao.observeAll()
         .map { entities -> entities.map { it.toGroup() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val selectedProfileId: StateFlow<String?> =
         preferences.selectedProfileId.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -43,10 +43,12 @@ class MainViewModel @Inject constructor(
     val selectedProfile: StateFlow<ServerProfile?> =
         combine(profiles, selectedProfileId) { list, id ->
             list.firstOrNull { it.id == id } ?: list.firstOrNull()
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val patternihaMask: StateFlow<Boolean> =
         preferences.patternihaMask.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val smartMode: StateFlow<Boolean> =
+        preferences.smartMode.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val perAppProxy: StateFlow<Boolean> =
         preferences.perAppProxy.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -66,8 +68,10 @@ class MainViewModel @Inject constructor(
         preferences.setPerAppProxy(enabled)
     }
 
+    /** Picking a server by hand switches off smart mode. */
     fun selectProfile(profile: ServerProfile) = viewModelScope.launch {
         preferences.setSelectedProfileId(profile.id)
+        preferences.setSmartMode(false)
     }
 
     fun importLinks(text: String) = viewModelScope.launch {
@@ -83,11 +87,16 @@ class MainViewModel @Inject constructor(
     }
 
     fun importSubscription(name: String, url: String) = viewModelScope.launch {
+        // Same URL added again = refresh it, don't create a duplicate group.
+        subscriptions.value.firstOrNull { it.url.trim() == url.trim() }?.let {
+            refreshSubscription(it); return@launch
+        }
         runCatching {
-            val group = SubscriptionGroup(name = name.ifBlank { "Subscription" }, url = url)
+            val fallbackName = runCatching { java.net.URI(url).host }.getOrNull() ?: "Subscription"
+            val group = SubscriptionGroup(name = name.ifBlank { fallbackName }, url = url)
             val fetched = fetcher.fetch(url, group.id)
             check(fetched.profiles.isNotEmpty()) { "Subscription returned no profiles" }
-            profileDao.upsertAll(fetched.profiles.map { it.toEntity() })
+            profileDao.replaceSubscription(group.id, fetched.profiles.map { it.toEntity() })
             subscriptionDao.upsert(
                 group.copy(
                     name = fetched.profileTitle ?: group.name,
@@ -159,56 +168,59 @@ class MainViewModel @Inject constructor(
     /** Null when VPN permission must be requested first (returns the prepare Intent). */
     fun vpnPrepareIntent(): android.content.Intent? = VpnService.prepare(appContext)
 
-    fun connect() = viewModelScope.launch {
-        val profile = selectedProfile.value
-        if (profile == null) { _message.value = "Import a profile first"; return@launch }
-        startWithProfile(profile)
-    }
-
     /**
-     * Smart Connect: probe every profile (TCP handshake), store latencies,
-     * then connect through the fastest reachable one. UDP-only protocols
-     * (WireGuard/Hysteria2/TUIC) cannot be TCP-probed, so they get a neutral
-     * score instead of being excluded -- the core's own URL-test can refine
-     * them once connected.
+     * One-tap connect. Smart mode hands EVERY usable server to sing-box's
+     * urltest group: the core measures real delay through each server, uses
+     * the fastest and switches automatically when it stops working. Manual
+     * mode starts on the chosen server (the others stay available as backup
+     * entries in the selector).
      */
-    fun connectSmart() = viewModelScope.launch {
+    fun connect() = viewModelScope.launch {
         val all = profiles.value
-        if (all.isEmpty()) { _message.value = "Import a profile or subscription first"; return@launch }
-        _message.value = "Smart Connect: testing ${all.size} server(s)…"
-        val results = latencyTester.testAll(all) { id, ms ->
-            viewModelScope.launch { profileDao.setLatency(id, ms) }
-        }
-        fun score(p: ServerProfile): Int {
-            val ms = results[p.id]
-            if (ms != null) return ms
-            val udpOnly = p.protocol in listOf(Protocol.WIREGUARD, Protocol.HYSTERIA2, Protocol.TUIC)
-            return if (udpOnly) 150 else Int.MAX_VALUE
-        }
-        val best = all.minByOrNull(::score)?.takeIf { score(it) != Int.MAX_VALUE }
-        if (best == null) {
-            _message.value = "Smart Connect: no server reachable (all probes timed out)"
+        if (all.isEmpty()) { _message.value = "Add a subscription or config first"; return@launch }
+        // sing-box has no XHTTP or mKCP transport; those would never connect.
+        val usable = all.filter { it.transport != Transport.XHTTP && it.transport != Transport.KCP }
+        if (usable.isEmpty()) {
+            _message.value = "None of your servers use a transport the core supports (XHTTP/mKCP)"
             return@launch
         }
-        preferences.setSelectedProfileId(best.id)
-        _message.value = "Smart Connect: ${best.name} (${results[best.id]?.let { "$it ms" } ?: "UDP, unprobed"})"
-        startWithProfile(best)
-    }
-
-    private suspend fun startWithProfile(profile: ServerProfile) {
+        val smart = smartMode.value
+        val chosen = selectedProfile.value?.takeIf { p -> usable.any { it.id == p.id } }
         runCatching {
+            val port = (20000..60000).random()
+            val secret = java.util.UUID.randomUUID().toString()
             val config = SingBoxGenerator.generate(
-                listOf(profile),
+                usable,
                 GeneratorOptions(
-                    patternihaMask = patternihaMask.value,
                     tunEnabled = true,
                     remoteDns = preferences.remoteDns.first(),
                     directDns = preferences.directDns.first(),
+                    clashApiPort = port,
+                    clashApiSecret = secret,
+                    preferredProfileId = if (smart) null else chosen?.id,
                 ),
             )
-            val intent = JudgementVpnService.startIntent(appContext, config, profile.name)
+            val label = if (smart || chosen == null) "Smart connect (${usable.size} servers)" else chosen.name
+            val intent = JudgementVpnService.startIntent(appContext, config, label, port, secret)
             androidx.core.content.ContextCompat.startForegroundService(appContext, intent)
         }.onFailure { _message.value = "Connect failed: ${it.message}" }
+    }
+
+    fun setSmartMode(enabled: Boolean) = viewModelScope.launch { preferences.setSmartMode(enabled) }
+
+    /**
+     * Paste anything: a subscription URL (http/https) is fetched and saved,
+     * share links / base64 bodies are imported directly.
+     */
+    fun addFromText(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty()) { _message.value = "Nothing to add"; return }
+        val urls = text.lines().map { it.trim() }.filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        if (urls.isNotEmpty() && urls.size == text.lines().count { it.isNotBlank() }) {
+            urls.forEach { importSubscription("", it) }
+        } else {
+            importLinks(text)
+        }
     }
 
     fun disconnect() {

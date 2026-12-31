@@ -4,11 +4,12 @@ The Kotlin layer talks to native cores only through
 `vpn/CoreBridge.kt`. Two engines are supported; **one runs at a time**
 (both want the TUN fd). sing-box is the default/recommended engine.
 
-**CI builds the core for you:** `.github/workflows/release.yml` sets up
-Go + NDK, runs `gomobile bind` for sing-box **v1.12.9**, places
-`libbox.aar` in `app/libs/`, and dumps the generated Java API with
-`javap` into the build log. Manual steps below are only needed for local
-development.
+**CI builds the core for you:** `.github/actions/libbox` runs
+`scripts/build-libbox.sh`, which compiles sing-box **v1.12.25**
+(`experimental/libbox`) with SagerNet's gomobile fork (v0.1.8) for
+arm, arm64 and x86_64 into `app/libs/libbox.aar`, and caches it per version.
+Locally, install Go 1.24, JDK 17, Android SDK + NDK 28, then run
+`./scripts/build-libbox.sh` once before building.
 
 ## Prerequisites
 
