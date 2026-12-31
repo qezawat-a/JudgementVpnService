@@ -175,9 +175,88 @@ class JudgementVpnService : VpnService(), PlatformInterface {
                             VpnState.setCurrentNode(name, delay)
                         }
                     }
+                    totals?.let { watchdog.onTick(api, it, node) }
                 }
                 tick++
                 delay(1000)
+            }
+        }
+    }
+
+    private val watchdog = Watchdog()
+
+    /**
+     * Keeps the tunnel alive without the user toggling it off and on:
+     *  - stall: apps keep sending but nothing comes back for STALL_SECONDS
+     *    (typical of a dead free/Worker server whose TLS still handshakes, so
+     *    sing-box's urltest doesn't notice until its next interval);
+     *  - health check every HEALTH_SECONDS on the server in use;
+     *  - the phone switched network (Wi-Fi <-> mobile), leaving dead sockets.
+     * Recovery: re-test the smart group now (sing-box moves to the fastest live
+     * server) and close every connection so apps reconnect through it.
+     */
+    private inner class Watchdog {
+        private var lastDown = -1L
+        private var lastUp = -1L
+        private var stalledFor = 0
+        private var sinceHealth = 0
+        private var healthFails = 0
+        private var cooldown = 0
+        private var lastNetwork: android.net.Network? = null
+        @Volatile private var busy = false
+
+        fun onTick(api: ClashApiClient, totals: Pair<Long, Long>, node: String?) {
+            val (up, down) = totals
+            if (cooldown > 0) cooldown--
+            if (lastDown >= 0) {
+                val sent = up - lastUp
+                val got = down - lastDown
+                stalledFor = when {
+                    got > 0 -> 0
+                    sent > 0 -> stalledFor + 1
+                    else -> stalledFor
+                }
+            }
+            lastUp = up; lastDown = down
+
+            val net = UnderlyingNetwork.current
+            if (net != null && lastNetwork != null && net != lastNetwork) {
+                LogBuffer.append("watchdog: network changed, resetting connections")
+                scope.launch { delay(1500); api.closeAllConnections() }
+                stalledFor = 0
+            }
+            if (net != null) lastNetwork = net
+
+            sinceHealth++
+            if (busy || cooldown > 0) return
+            if (stalledFor >= STALL_SECONDS) {
+                recover(api, "no data for ${stalledFor}s")
+                return
+            }
+            if (sinceHealth >= HEALTH_SECONDS && node != null) {
+                sinceHealth = 0
+                busy = true
+                scope.launch {
+                    try {
+                        val ok = api.delay(node, TEST_URL, 5000) != null
+                        healthFails = if (ok) 0 else healthFails + 1
+                        if (healthFails >= 2) recover(api, "$node stopped answering")
+                    } finally { busy = false }
+                }
+            }
+        }
+
+        private fun recover(api: ClashApiClient, reason: String) {
+            busy = true
+            stalledFor = 0; healthFails = 0; cooldown = COOLDOWN_SECONDS
+            scope.launch {
+                try {
+                    LogBuffer.append("watchdog: $reason, re-testing servers")
+                    val alive = api.retestGroup(AUTO_GROUP, TEST_URL, 5000)
+                    api.closeAllConnections()
+                    api.resolveNow(PROXY_GROUP)?.let { (name, d) -> VpnState.setCurrentNode(name, d) }
+                    LogBuffer.append("watchdog: $alive servers alive, connections reset")
+                } finally { busy = false }
             }
         }
     }
@@ -360,6 +439,11 @@ class JudgementVpnService : VpnService(), PlatformInterface {
         private const val NOTIFICATION_ID = 1001
         /** Tag of the top-level selector in the engine config (see SingBoxGenerator). */
         const val PROXY_GROUP = "🚀 Proxy"
+        const val AUTO_GROUP = "⚡ Auto"
+        private const val TEST_URL = "https://www.gstatic.com/generate_204"
+        private const val STALL_SECONDS = 10
+        private const val HEALTH_SECONDS = 45
+        private const val COOLDOWN_SECONDS = 30
         const val EXTRA_CONFIG_JSON = "config_json"
         const val EXTRA_PROFILE_NAME = "profile_name"
         const val EXTRA_API_PORT = "api_port"

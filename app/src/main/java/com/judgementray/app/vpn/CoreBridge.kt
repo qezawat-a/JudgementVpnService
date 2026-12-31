@@ -146,6 +146,41 @@ class ClashApiClient(private val port: Int, private val secret: String) {
         }
     }.getOrNull()
 
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    /**
+     * Re-tests every member of a urltest group right now. sing-box updates the
+     * group's history and switches it to the fastest live member. Returns how
+     * many members answered.
+     */
+    fun retestGroup(group: String, url: String, timeoutMs: Int): Int = runCatching {
+        val client = http.newBuilder()
+            .readTimeout(timeoutMs + 5000L, TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs + 8000L, TimeUnit.MILLISECONDS)
+            .build()
+        val request = Request.Builder()
+            .url("http://127.0.0.1:$port/group/${enc(group)}/delay?timeout=$timeoutMs&url=${URLEncoder.encode(url, "UTF-8")}")
+            .header("Authorization", "Bearer $secret")
+            .build()
+        client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) return@use 0
+            val body = resp.body?.string() ?: return@use 0
+            json.parseToJsonElement(body).jsonObject.values.count {
+                (it.jsonPrimitive.intOrNull ?: 0) > 0
+            }
+        }
+    }.getOrDefault(0)
+
+    /** Closes every open connection so apps reconnect (through the new server). */
+    fun closeAllConnections(): Boolean = runCatching {
+        val request = Request.Builder()
+            .url("http://127.0.0.1:$port/connections")
+            .header("Authorization", "Bearer $secret")
+            .delete()
+            .build()
+        http.newCall(request).execute().use { it.isSuccessful }
+    }.getOrDefault(false)
+
     /** Follows a group (selector -> urltest) down to the real server, with its last delay. */
     fun resolveNow(group: String): Pair<String, Int?>? {
         var name = group
