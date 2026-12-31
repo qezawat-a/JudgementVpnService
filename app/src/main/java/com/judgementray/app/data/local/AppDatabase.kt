@@ -1,0 +1,114 @@
+package com.judgementray.app.data.local
+
+import androidx.room.*
+import com.judgementray.app.core.model.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.Json
+
+/**
+ * Room stores each profile once, as indexed columns (for queries/UI) plus a
+ * serialized [ServerProfile] payload. This avoids a fragile 1:1 column mirror
+ * of every protocol-specific option and lets new URI fields ship without a
+ * migration.
+ */
+@Entity(tableName = "profiles")
+data class ProfileEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val protocol: String,
+    val address: String,
+    val port: Int,
+    val subscriptionId: String?,
+    val latencyMs: Int?,
+    val payloadJson: String,
+)
+
+@Dao
+interface ProfileDao {
+    @Query("SELECT * FROM profiles ORDER BY name ASC")
+    fun observeAll(): Flow<List<ProfileEntity>>
+
+    @Query("SELECT * FROM profiles WHERE subscriptionId = :subId ORDER BY name ASC")
+    fun observeBySubscription(subId: String): Flow<List<ProfileEntity>>
+
+    @Query("SELECT * FROM profiles WHERE id = :id")
+    suspend fun byId(id: String): ProfileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(profiles: List<ProfileEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(profile: ProfileEntity)
+
+    @Query("DELETE FROM profiles WHERE subscriptionId = :subId")
+    suspend fun deleteBySubscription(subId: String)
+
+    @Query("DELETE FROM profiles WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("UPDATE profiles SET latencyMs = :ms WHERE id = :id")
+    suspend fun setLatency(id: String, ms: Int?)
+}
+
+@Entity(tableName = "subscriptions")
+data class SubscriptionEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val url: String,
+    val lastUpdatedEpochMs: Long,
+    val payloadJson: String?,
+)
+
+@Dao
+interface SubscriptionDao {
+    @Query("SELECT * FROM subscriptions ORDER BY name ASC")
+    fun observeAll(): Flow<List<SubscriptionEntity>>
+
+    @Query("SELECT * FROM subscriptions WHERE id = :id")
+    suspend fun byId(id: String): SubscriptionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(subscription: SubscriptionEntity)
+
+    @Query("DELETE FROM subscriptions WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Database(
+    entities = [ProfileEntity::class, SubscriptionEntity::class],
+    version = 1,
+    // exportSchema=false: no schemaLocation KSP arg configured; flip to true
+    // (with room.schemaLocation) once migration tests exist.
+    exportSchema = false,
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun profileDao(): ProfileDao
+    abstract fun subscriptionDao(): SubscriptionDao
+}
+
+private val profileJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+fun ServerProfile.toEntity(): ProfileEntity = ProfileEntity(
+    id = id,
+    name = name,
+    protocol = protocol.name,
+    address = address,
+    port = port,
+    subscriptionId = subscriptionId,
+    latencyMs = latencyMs,
+    payloadJson = profileJson.encodeToString(ServerProfile.serializer(), this),
+)
+
+fun ProfileEntity.toProfile(): ServerProfile =
+    profileJson.decodeFromString(ServerProfile.serializer(), payloadJson)
+
+fun SubscriptionGroup.toEntity(): SubscriptionEntity = SubscriptionEntity(
+    id = id, name = name, url = url,
+    lastUpdatedEpochMs = lastUpdatedEpochMs,
+    payloadJson = userInfo?.let { profileJson.encodeToString(SubscriptionInfo.serializer(), it) },
+)
+
+fun SubscriptionEntity.toGroup(): SubscriptionGroup = SubscriptionGroup(
+    id = id, name = name, url = url, lastUpdatedEpochMs = lastUpdatedEpochMs,
+    userInfo = payloadJson?.let { profileJson.decodeFromString(SubscriptionInfo.serializer(), it) },
+)

@@ -1,0 +1,23 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+local.properties
+.externalNativeBuild/
+.cxx/
+captures/
+*.iml
+.idea/
+.DS_Store
+
+# Signing (never commit keys)
+*.keystore
+*.jks
+keystore.properties
+
+# Native cores (built locally with gomobile, see docs/CORE_BUILD.md)
+app/libs/*.aar
+app/libs/*.so
+
+# Misc
+*.log
