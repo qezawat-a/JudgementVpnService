@@ -20,7 +20,7 @@ val relKeystorePath = System.getenv("KEYSTORE_PATH") ?: project.findProperty("KE
 val relKeyAlias = System.getenv("KEY_ALIAS") ?: project.findProperty("KEY_ALIAS")?.toString()
 val relStorePass = System.getenv("KEY_STORE_PASSWORD") ?: project.findProperty("KEY_STORE_PASSWORD")?.toString()
 val relKeyPass = System.getenv("KEY_PASSWORD") ?: project.findProperty("KEY_PASSWORD")?.toString()
-val hasSigning = !relKeystorePath.isNullOrBlank() && java.io.File(relKeystorePath).exists()
+val hasSigning = !relKeystorePath.isNullOrBlank() && File(relKeystorePath).exists()
 
 android {
     namespace = "com.judgementray.app"
