@@ -135,12 +135,35 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          KS="$RUNNER_TEMP/release.keystore"
+          # Tolerate secrets pasted with spaces / CRLF / line breaks.
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > "$KS"
+          STORE_PASS="$(printf '%s' "$KEY_STORE_PASSWORD" | tr -d '\r\n')"
+          ALIAS="$(printf '%s' "$KEY_ALIAS" | tr -d ' \r\n\t')"
+          KEY_PASS="$(printf '%s' "${KEY_PASSWORD:-}" | tr -d '\r\n')"
+          echo "::add-mask::$STORE_PASS"; [ -n "$KEY_PASS" ] && echo "::add-mask::$KEY_PASS"
+          if ! LIST="$(keytool -list -v -keystore "$KS" -storepass "$STORE_PASS" 2>&1)"; then
+            echo "::error::Can't open the keystore: KEYSTORE_BASE64 or KEY_STORE_PASSWORD is wrong."
+            echo "$LIST" | head -5; exit 1
+          fi
+          ALIASES="$(echo "$LIST" | sed -n 's/^Alias name: //p')"
+          if ! echo "$ALIASES" | grep -qxF "$ALIAS"; then
+            if [ "$(echo "$ALIASES" | grep -c .)" = "1" ]; then
+              echo "::warning::KEY_ALIAS not found in keystore; using its only alias instead."
+              ALIAS="$ALIASES"
+            else
+              echo "::error::KEY_ALIAS not found. Aliases in keystore: $ALIASES"; exit 1
+            fi
+          fi
+          # PKCS12 (keytool's default) has a single password: key = store.
+          if echo "$LIST" | grep -q "Keystore type: PKCS12" || [ -z "$KEY_PASS" ]; then
+            KEY_PASS="$STORE_PASS"
+          fi
           {
-            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.keystore"
-            echo "KEY_ALIAS=$KEY_ALIAS"
-            echo "KEY_STORE_PASSWORD=$KEY_STORE_PASSWORD"
-            echo "KEY_PASSWORD=${KEY_PASSWORD:-$KEY_STORE_PASSWORD}"
+            echo "KEYSTORE_PATH=$KS"
+            echo "KEY_ALIAS=$ALIAS"
+            echo "KEY_STORE_PASSWORD=$STORE_PASS"
+            echo "KEY_PASSWORD=$KEY_PASS"
           } >> "$GITHUB_ENV"
 
       - name: Prepare ephemeral CI keystore (no signing secrets configured)
