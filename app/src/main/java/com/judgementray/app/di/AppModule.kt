@@ -24,7 +24,6 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "judgement_ray.db")
-            .fallbackToDestructiveMigration(dropAllTables = false)
             .build()
 
     @Provides

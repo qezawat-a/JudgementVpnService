@@ -2,6 +2,8 @@ package com.judgementray.app.data.remote
 
 import com.judgementray.app.core.model.ServerProfile
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.InetSocketAddress
@@ -45,7 +47,7 @@ class LatencyTester @Inject constructor() {
         concurrency: Int = 16,
         onEach: (profileId: String, ms: Int?) -> Unit = { _, _ -> },
     ): Map<String, Int?> = coroutineScope {
-        val semaphore = kotlinx.coroutines.sync.Semaphore(concurrency)
+        val semaphore = Semaphore(concurrency)
         profiles.map { p ->
             async {
                 semaphore.withPermit {
