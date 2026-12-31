@@ -136,9 +136,12 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             _testing.value = true
             try {
-                latencyTester.testAll(profiles.value) { id, ms ->
-                    viewModelScope.launch { profileDao.setLatency(id, ms) }
+                val results = latencyTester.testAll(profiles.value) { id, ms ->
+                    // -1 = probed and unreachable (shown as "timeout"), null = never tested.
+                    viewModelScope.launch { profileDao.setLatency(id, ms ?: -1) }
                 }
+                val ok = results.values.count { it != null }
+                _message.value = "$ok of ${results.size} servers reachable"
             } finally {
                 _testing.value = false
             }
@@ -147,7 +150,7 @@ class MainViewModel @Inject constructor(
 
     fun selectLowestLatency() = viewModelScope.launch {
         val results = latencyTester.testAll(profiles.value)
-        results.forEach { (id, ms) -> profileDao.setLatency(id, ms) }
+        results.forEach { (id, ms) -> profileDao.setLatency(id, ms ?: -1) }
         val best = results.entries.filter { it.value != null }.minByOrNull { it.value!! }
         val profile = best?.let { b -> profiles.value.firstOrNull { it.id == b.key } }
         if (profile != null) preferences.setSelectedProfileId(profile.id)

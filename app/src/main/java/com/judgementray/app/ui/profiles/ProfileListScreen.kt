@@ -76,7 +76,7 @@ fun ProfileListScreen(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                         headlineContent = { Text(profile.name) },
                         supportingContent = {
                             Text("${profile.protocol} • ${profile.effectiveAddress}:${profile.port}" +
-                                (profile.latencyMs?.let { " • $it ms" } ?: ""))
+                                (profile.latencyMs?.let { if (it < 0) " • timeout" else " • $it ms" } ?: ""))
                         },
                         trailingContent = {
                             Row {
