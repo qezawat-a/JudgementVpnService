@@ -106,8 +106,9 @@ fun ServerProfile.toEntity(): ProfileEntity = ProfileEntity(
     payloadJson = profileJson.encodeToString(ServerProfile.serializer(), this),
 )
 
+// latencyMs lives in its own column (updated by tests); the payload copy is stale.
 fun ProfileEntity.toProfile(): ServerProfile =
-    profileJson.decodeFromString(ServerProfile.serializer(), payloadJson)
+    profileJson.decodeFromString(ServerProfile.serializer(), payloadJson).copy(latencyMs = latencyMs)
 
 fun SubscriptionGroup.toEntity(): SubscriptionEntity = SubscriptionEntity(
     id = id, name = name, url = url,

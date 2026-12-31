@@ -30,7 +30,7 @@ class EngineConfigSampleTest {
         File(dir, "smart.json").writeText(
             SingBoxGenerator.generate(
                 profiles,
-                GeneratorOptions(tunEnabled = true, clashApiPort = 23456, clashApiSecret = "s"),
+                GeneratorOptions(tunEnabled = true, clashApiPort = 23456, clashApiSecret = "s", tlsFragment = true),
             )
         )
         File(dir, "manual.json").writeText(

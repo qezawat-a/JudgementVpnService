@@ -198,6 +198,7 @@ class MainViewModel @Inject constructor(
                     tunEnabled = true,
                     remoteDns = preferences.remoteDns.first(),
                     directDns = preferences.directDns.first(),
+                    tlsFragment = preferences.tlsFragment.first(),
                     clashApiPort = port,
                     clashApiSecret = secret,
                     preferredProfileId = if (smart) null else chosen?.id,
@@ -210,6 +211,11 @@ class MainViewModel @Inject constructor(
     }
 
     fun setSmartMode(enabled: Boolean) = viewModelScope.launch { preferences.setSmartMode(enabled) }
+
+    val tlsFragment: StateFlow<Boolean> =
+        preferences.tlsFragment.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setTlsFragment(enabled: Boolean) = viewModelScope.launch { preferences.setTlsFragment(enabled) }
 
     /**
      * Paste anything: a subscription URL (http/https) is fetched and saved,

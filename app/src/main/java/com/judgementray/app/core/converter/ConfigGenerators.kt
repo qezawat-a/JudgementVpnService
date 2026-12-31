@@ -17,7 +17,10 @@ import kotlinx.serialization.json.*
 data class GeneratorOptions(
     val subscriptionName: String = "JudgementRay",
     val remoteDns: String = "https://dns.google/dns-query",
-    val directDns: String = "223.5.5.5",
+    /** "local" = the phone's own resolver (works on every network); or an IP. */
+    val directDns: String = "local",
+    /** sing-box: split the TLS ClientHello (anti-DPI) on every TLS (non-Reality) server. */
+    val tlsFragment: Boolean = false,
     val patternihaMask: Boolean = false,
     val fragment: FragmentSettings = FragmentSettings(packets = "tlshello", length = "100-200", interval = "10-20"),
     val cloudflare: CloudflareOverride? = null,

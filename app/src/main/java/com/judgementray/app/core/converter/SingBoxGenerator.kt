@@ -42,7 +42,13 @@ object SingBoxGenerator : ConfigGenerator {
                         put("detour", "🚀 Proxy"); put("domain_resolver", "direct")
                     })
                     add(buildJsonObject {
-                        put("tag", "direct"); put("type", "udp"); put("server", options.directDns)
+                        put("tag", "direct")
+                        val d = options.directDns.trim()
+                        if (d.isEmpty() || d.equals("local", true)) {
+                            put("type", "local")
+                        } else {
+                            put("type", "udp"); put("server", d)
+                        }
                     })
                     // (Removed an unused `hosts` server whose `predefined` was an array;
                     //  sing-box expects an object there and refused to load the config.)
@@ -57,7 +63,7 @@ object SingBoxGenerator : ConfigGenerator {
             }
 
             putJsonArray("outbounds") {
-                ps.filter { it.protocol != Protocol.WIREGUARD }.forEach { p -> add(outbound(p)) }
+                ps.filter { it.protocol != Protocol.WIREGUARD }.forEach { p -> add(outbound(p, options)) }
                 // Smart group: sing-box probes every server through the tunnel,
                 // uses the fastest, and switches automatically when it dies.
                 add(buildJsonObject {
@@ -131,7 +137,7 @@ object SingBoxGenerator : ConfigGenerator {
         return prettyJson.encodeToString(JsonElement.serializer(), root)
     }
 
-    private fun tls(p: ServerProfile): JsonObject? {
+    private fun tls(p: ServerProfile, options: GeneratorOptions): JsonObject? {
         if (p.security == Security.NONE) return null
         return buildJsonObject {
             put("enabled", true)
@@ -141,6 +147,11 @@ object SingBoxGenerator : ConfigGenerator {
             put("utls", buildJsonObject {
                 put("enabled", true); put("fingerprint", fingerprint(p.fingerprint))
             })
+            // sing-box 1.12 TLS fragmentation: splits the ClientHello so SNI-based
+            // DPI can't read it (what "fragment" does in v2rayNG/Xray).
+            if (p.security == Security.TLS && (options.tlsFragment || p.fragment.enabled)) {
+                put("fragment", true)
+            }
             if (p.security == Security.REALITY) {
                 put("reality", buildJsonObject {
                     put("enabled", true)
@@ -174,7 +185,7 @@ object SingBoxGenerator : ConfigGenerator {
         Transport.KCP -> null // sing-box has no KCP outbound; Xray generator covers it.
     }
 
-    private fun outbound(p: ServerProfile): JsonObject = buildJsonObject {
+    private fun outbound(p: ServerProfile, options: GeneratorOptions): JsonObject = buildJsonObject {
         put("tag", p.name)
         put("server", p.effectiveAddress); put("server_port", p.port)
         when (p.protocol) {
@@ -217,7 +228,7 @@ object SingBoxGenerator : ConfigGenerator {
             }
             Protocol.WIREGUARD -> error("WireGuard must be emitted as an endpoint")
         }
-        tls(p)?.let { put("tls", it) }
+        tls(p, options)?.let { put("tls", it) }
         transport(p)?.let { put("transport", it) }
         if (p.mux.enabled) {
             put("multiplex", buildJsonObject {

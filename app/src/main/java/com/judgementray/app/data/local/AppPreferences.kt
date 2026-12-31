@@ -25,6 +25,7 @@ class AppPreferences @Inject constructor(
         val REMOTE_DNS = stringPreferencesKey("remote_dns")
         val DIRECT_DNS = stringPreferencesKey("direct_dns")
         val SMART_MODE = booleanPreferencesKey("smart_mode")
+        val TLS_FRAGMENT = booleanPreferencesKey("tls_fragment")
     }
 
     val selectedProfileId: Flow<String?> =
@@ -39,11 +40,18 @@ class AppPreferences @Inject constructor(
     val remoteDns: Flow<String> =
         context.dataStore.data.map { it[Keys.REMOTE_DNS] ?: "https://dns.google/dns-query" }
     val directDns: Flow<String> =
-        context.dataStore.data.map { it[Keys.DIRECT_DNS] ?: "223.5.5.5" }
+        context.dataStore.data.map { it[Keys.DIRECT_DNS]?.takeUnless { it == "223.5.5.5" } ?: "local" }
 
     /** Smart connect (default): sing-box picks the fastest server and fails over. */
     val smartMode: Flow<Boolean> =
         context.dataStore.data.map { it[Keys.SMART_MODE] ?: true }
+
+    /** Anti-filter: TLS ClientHello fragmentation. On by default (needed on filtered networks). */
+    val tlsFragment: Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.TLS_FRAGMENT] ?: true }
+
+    suspend fun setTlsFragment(enabled: Boolean) =
+        context.dataStore.edit { it[Keys.TLS_FRAGMENT] = enabled }
 
     suspend fun setSmartMode(enabled: Boolean) =
         context.dataStore.edit { it[Keys.SMART_MODE] = enabled }
