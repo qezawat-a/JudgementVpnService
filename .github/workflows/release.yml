@@ -155,6 +155,8 @@ jobs:
             https://github.com/SagerNet/sing-box.git "$RUNNER_TEMP/sing-box"
           mkdir -p "$GITHUB_WORKSPACE/app/libs"
           cd "$RUNNER_TEMP/sing-box"
+          # Modern gomobile requires x/mobile in the module graph (tool directive).
+          go get -tool golang.org/x/mobile/cmd/gobind
           gomobile bind -target=android -androidapi 26 \
             -tags "with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api" \
             -ldflags="-s -w" \
