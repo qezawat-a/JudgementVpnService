@@ -48,6 +48,13 @@ interface ProfileDao {
 
     @Query("UPDATE profiles SET latencyMs = :ms WHERE id = :id")
     suspend fun setLatency(id: String, ms: Int?)
+
+    /** Atomically swap a subscription's nodes (no empty list flash / half state on failure). */
+    @Transaction
+    suspend fun replaceSubscription(subId: String, profiles: List<ProfileEntity>) {
+        deleteBySubscription(subId)
+        upsertAll(profiles)
+    }
 }
 
 @Entity(tableName = "subscriptions")

@@ -15,7 +15,7 @@ object SingBoxGenerator : ConfigGenerator {
 
     override fun generate(profiles: List<ServerProfile>, options: GeneratorOptions): String {
         require(profiles.isNotEmpty()) { "No profiles to export" }
-        val ps = profiles.map(options::effective)
+        val ps = profiles.map(options::effective).withUniqueNames()
         val names = ps.map { it.name }
 
         val root = buildJsonObject {
@@ -40,10 +40,8 @@ object SingBoxGenerator : ConfigGenerator {
                 add(buildJsonObject {
                     put("tag", "direct"); put("type", "udp"); put("server", options.directDns)
                 })
-                add(buildJsonObject {
-                    put("tag", "block"); put("type", "hosts")
-                    putJsonArray("predefined") { add(buildJsonObject { put("ad-block", JsonArray(emptyList())) }) }
-                })
+                // (Removed an unused `hosts` server whose `predefined` was an array;
+                //  sing-box expects an object there and refused to load the config.)
             }
 
             putJsonArray("endpoints") {
@@ -184,7 +182,11 @@ object SingBoxGenerator : ConfigGenerator {
                 val serverPorts = p.hysteria2?.serverPorts
                 if (!serverPorts.isNullOrBlank()) {
                     // sing-box expects ranges verbatim, e.g. ["20000:30000", "40000:50000"]
-                    putJsonArray("server_ports") { serverPorts.split(",").forEach { add(it.trim()) } }
+                    // Links use "20000-30000"; sing-box wants "20000:30000".
+                    putJsonArray("server_ports") {
+                        serverPorts.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                            .forEach { add(if (':' in it) it else it.replace('-', ':')) }
+                    }
                 }
             }
             Protocol.TUIC -> {

@@ -3,6 +3,8 @@ package com.judgementray.app.data.remote
 import com.judgementray.app.core.model.ServerProfile
 import com.judgementray.app.core.model.SubscriptionInfo
 import com.judgementray.app.core.parser.SubscriptionParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -31,7 +33,12 @@ class SubscriptionFetcher @Inject constructor() {
         .followRedirects(true)
         .build()
 
-    suspend fun fetch(url: String, subscriptionId: String): FetchedSubscription {
+    // OkHttp execute() blocks: callers are viewModelScope (Main) and the worker,
+    // so hop to IO or the UI path throws NetworkOnMainThreadException.
+    suspend fun fetch(url: String, subscriptionId: String): FetchedSubscription =
+        withContext(Dispatchers.IO) { fetchBlocking(url, subscriptionId) }
+
+    private fun fetchBlocking(url: String, subscriptionId: String): FetchedSubscription {
         val first = fetchOnce(url, userAgent = "JudgementRay/0.1")
         if (first.profiles.isNotEmpty()) {
             return first.copy(profiles = tag(first.profiles, subscriptionId), userInfo = first.userInfo)
@@ -42,8 +49,21 @@ class SubscriptionFetcher @Inject constructor() {
         } else first.copy(profiles = tag(first.profiles, subscriptionId))
     }
 
-    private fun tag(profiles: List<ServerProfile>, subscriptionId: String) =
-        profiles.map { if (it.subscriptionId == subscriptionId) it else it.copy(subscriptionId = subscriptionId) }
+    /**
+     * Tag with the subscription and give each node a STABLE id derived from
+     * its link. Random UUIDs changed on every refresh, so the selected profile
+     * (and latency results) were lost each time the subscription updated.
+     */
+    private fun tag(profiles: List<ServerProfile>, subscriptionId: String): List<ServerProfile> {
+        val seen = HashMap<String, Int>()
+        return profiles.map { p ->
+            val key = subscriptionId + "|" + com.judgementray.app.core.parser.UriParser.toUri(p.copy(id = ""))
+            val n = (seen[key] ?: 0) + 1
+            seen[key] = n
+            val stableId = java.util.UUID.nameUUIDFromBytes(("$key#$n").toByteArray()).toString()
+            p.copy(id = stableId, subscriptionId = subscriptionId)
+        }
+    }
 
     private fun fetchOnce(url: String, userAgent: String): FetchedSubscription {
         val request = Request.Builder()
