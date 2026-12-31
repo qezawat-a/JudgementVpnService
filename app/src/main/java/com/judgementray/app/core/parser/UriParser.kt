@@ -330,8 +330,10 @@ object UriParser {
     private fun String?.truthy(): Boolean =
         this == "1" || this.equals("true", true) || this.equals("yes", true)
 
+    // java.net.URI keeps IPv6 hosts bracketed ("[2a06::1]"); store them bare so
+    // sockets, sing-box and Xray all accept the address.
     private fun requireHost(uri: URI, raw: String): String =
-        uri.host ?: uri.authority?.substringAfter("@")?.substringBefore(":")?.substringBefore("/")
+        uri.host?.trim('[', ']') ?: uri.authority?.substringAfter("@")?.substringBefore(":")?.substringBefore("/")
             ?.trim('[', ']')
             ?: throw UriParseException(raw, "Missing host")
 

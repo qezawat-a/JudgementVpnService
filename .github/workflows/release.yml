@@ -126,6 +126,17 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :app:testDebugUnitTest --stacktrace
 
+      - name: Validate engine configs with the real sing-box
+        if: steps.ver.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          V=1.12.25
+          curl -sSL -o "$RUNNER_TEMP/sb.tgz" "https://github.com/SagerNet/sing-box/releases/download/v$V/sing-box-$V-linux-amd64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/sb.tgz" -C "$RUNNER_TEMP"
+          for f in app/build/singbox-samples/*.json; do
+            echo "sing-box check $f"; "$RUNNER_TEMP/sing-box-$V-linux-amd64/sing-box" check -c "$f"
+          done
+
       - name: Prepare release keystore (from secrets)
         if: steps.ver.outputs.skip != 'true' && env.HAS_SIGNING_SECRET == 'true'
         env:

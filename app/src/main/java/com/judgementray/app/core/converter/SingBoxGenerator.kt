@@ -23,28 +23,32 @@ object SingBoxGenerator : ConfigGenerator {
         val root = buildJsonObject {
             put("log", buildJsonObject { put("level", "info"); put("timestamp", true) })
 
-            putJsonArray("dns") {
-                add(buildJsonObject {
-                    put("tag", "remote"); put("type", "https")
-                    // sing-box 1.10+ https servers are {server: host, path: "/dns-query"},
-                    // not a full URL. Split our DoH URL accordingly.
-                    val doh = runCatching { java.net.URI(options.remoteDns) }.getOrNull()
-                    val host = doh?.host
-                    if (host != null) {
-                        put("server", host)
-                        val p = doh.path?.takeIf { it.isNotBlank() } ?: "/dns-query"
-                        put("path", if (doh.rawQuery != null) "$p?${doh.rawQuery}" else p)
-                    } else {
-                        put("server", options.remoteDns)
-                    }
-                    put("detour", "🚀 Proxy"); put("domain_resolver", "direct")
-                })
-                add(buildJsonObject {
-                    put("tag", "direct"); put("type", "udp"); put("server", options.directDns)
-                })
-                // (Removed an unused `hosts` server whose `predefined` was an array;
-                //  sing-box expects an object there and refused to load the config.)
-            }
+            // sing-box 1.12: "dns" is an object holding "servers" (an array).
+            put("dns", buildJsonObject {
+                putJsonArray("servers") {
+                    add(buildJsonObject {
+                        put("tag", "remote"); put("type", "https")
+                        // sing-box 1.10+ https servers are {server: host, path: "/dns-query"},
+                        // not a full URL. Split our DoH URL accordingly.
+                        val doh = runCatching { java.net.URI(options.remoteDns) }.getOrNull()
+                        val host = doh?.host
+                        if (host != null) {
+                            put("server", host)
+                            val p = doh.path?.takeIf { it.isNotBlank() } ?: "/dns-query"
+                            put("path", if (doh.rawQuery != null) "$p?${doh.rawQuery}" else p)
+                        } else {
+                            put("server", options.remoteDns)
+                        }
+                        put("detour", "🚀 Proxy"); put("domain_resolver", "direct")
+                    })
+                    add(buildJsonObject {
+                        put("tag", "direct"); put("type", "udp"); put("server", options.directDns)
+                    })
+                    // (Removed an unused `hosts` server whose `predefined` was an array;
+                    //  sing-box expects an object there and refused to load the config.)
+                }
+                put("final", "remote")
+            })
 
             putJsonArray("endpoints") {
                 ps.filter { it.protocol == Protocol.WIREGUARD }.forEach { p ->

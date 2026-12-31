@@ -123,7 +123,8 @@ data class ServerProfile(
     val cloudflare: CloudflareOverride = CloudflareOverride(),
 ) {
     /** Actual dial address after Cloudflare clean-IP override. */
-    val effectiveAddress: String get() = cloudflare.address?.takeIf { it.isNotBlank() } ?: address
+    val effectiveAddress: String
+        get() = (cloudflare.address?.takeIf { it.isNotBlank() } ?: address).trim().removePrefix("[").removeSuffix("]")
     val effectiveSni: String? get() = cloudflare.sni?.takeIf { it.isNotBlank() } ?: sni
     val effectiveHost: String? get() = cloudflare.host?.takeIf { it.isNotBlank() } ?: host
 
