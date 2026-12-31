@@ -89,7 +89,7 @@ class JudgementVpnService : VpnService() {
         val builder = Builder()
             .setSession("JudgementRay")
             .setMtu(1500)
-            .addAddress(172.19.0.1, 30)
+            .addAddress("172.19.0.1", 30)
             .addAddress("fd00::1", 126)
             .addRoute("0.0.0.0", 0)
             .addRoute("::", 0)
