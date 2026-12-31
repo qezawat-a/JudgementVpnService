@@ -47,9 +47,6 @@ android {
         }
     }
 
-    // Bridge source selection happens via KotlinCompile excludes below
-    // (sourceSets { java.exclude() } resolves ambiguously in Kotlin DSL).
-
     signingConfigs {
         if (hasSigning) {
             create("release") {
@@ -85,16 +82,6 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
-    }
-}
-
-// Exactly one createCoreBridge() factory must compile: the real libbox
-// bridge when libbox.aar is present, otherwise the stub.
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
-    if (excludeLibboxBridge) {
-        exclude("**/SingBoxLibboxBridge.kt")
-    } else {
-        exclude("**/CoreBridgeFactoryStub.kt")
     }
 }
 
