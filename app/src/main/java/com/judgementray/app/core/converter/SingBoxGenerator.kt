@@ -79,7 +79,9 @@ object SingBoxGenerator : ConfigGenerator {
 
             put("route", buildJsonObject {
                 putJsonArray("rules") {
-                    if (e.sniffing) add(buildJsonObject { put("action", "sniff") })
+                    // With override the inbounds sniff themselves (legacy fields, the
+                    // only way 1.12 can swap the destination for the sniffed domain).
+                    if (e.sniffing && !e.sniffOverride) add(buildJsonObject { put("action", "sniff") })
                     // DNS from apps (to the TUN's DNS address) must be answered by
                     // the core's DNS module, or nothing resolves while connected.
                     add(buildJsonObject {
@@ -295,6 +297,7 @@ object SingBoxGenerator : ConfigGenerator {
         put("mtu", e.mtu.coerceIn(1280, 65535))
         put("auto_route", true); put("strict_route", true)
         put("stack", e.stack.value)
+        sniffFields(e)
         val pkgs = e.perAppPackages.filter { it.isNotBlank() }.sorted()
         if (pkgs.isNotEmpty()) {
             when (e.perAppMode) {
@@ -309,6 +312,14 @@ object SingBoxGenerator : ConfigGenerator {
         put("type", "mixed"); put("tag", "mixed-in")
         put("listen", if (e.allowLan) "0.0.0.0" else "127.0.0.1")
         put("listen_port", e.mixedPort.coerceIn(1, 65535))
+        sniffFields(e)
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.sniffFields(e: EngineSettings) {
+        if (e.sniffing && e.sniffOverride) {
+            put("sniff", true)
+            put("sniff_override_destination", true)
+        }
     }
 
     /** (tag, rule_set definition) pairs for bypass-Iran. */

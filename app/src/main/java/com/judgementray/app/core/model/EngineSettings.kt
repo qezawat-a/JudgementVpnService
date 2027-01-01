@@ -63,6 +63,13 @@ data class EngineSettings(
     val mixedPort: Int = 10808,
     val allowLan: Boolean = false,
     val sniffing: Boolean = true,
+    /**
+     * Send the sniffed domain (TLS SNI / HTTP Host / QUIC) to the server instead
+     * of the IP the app resolved (like v2rayNG with routeOnly off). Apps that
+     * cached a filtered DNS answer (10.10.34.x) before the VPN came up then
+     * still reach the real site.
+     */
+    val sniffOverride: Boolean = true,
     /** Mux for every server that supports it (a server's own mux setting wins). */
     val muxDefault: Boolean = false,
     val muxProtocol: String = "smux",

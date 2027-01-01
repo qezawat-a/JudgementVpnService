@@ -53,6 +53,9 @@ fun SettingsScreen(
                 "Splits the TLS handshake so DPI can't read the SNI. Keep on in Iran.", Icons.Filled.Shield)
             SwitchRow("Sniffing", e.sniffing, { v -> u { it.copy(sniffing = v) } },
                 "Detect domains (TLS/HTTP/QUIC) for routing rules", Icons.Filled.TravelExplore)
+            SwitchRow("Use sniffed domain", e.sniffOverride, { v -> u { it.copy(sniffOverride = v) } },
+                "Send the real site name to the server (fixes filtered DNS answers like 10.10.34.x)", Icons.Filled.Public,
+                enabled = e.sniffing)
             SwitchRow("Mux by default", e.muxDefault, { v -> u { it.copy(muxDefault = v) } },
                 "Multiplex connections on VLESS/VMess/Trojan/SS (not with Vision flow)", Icons.Filled.Merge)
             ChoiceRow("Mux protocol", EngineSettings.MUX_PROTOCOLS, e.muxProtocol, { it }, { v -> u { it.copy(muxProtocol = v) } },
