@@ -86,8 +86,19 @@ class JudgementVpnService : VpnService(), PlatformInterface {
             stopCore()
             runCatching {
                 UnderlyingNetwork.start()
+                // If the last start never finished (core panicked inside Start, e.g.
+                // a corrupt cache.db), drop the cache so we don't crash-loop.
+                val working = getExternalFilesDir(null) ?: java.io.File(filesDir, "core")
+                val marker = java.io.File(filesDir, "core_starting")
+                if (marker.exists()) {
+                    listOf(java.io.File(working, "cache.db"), java.io.File(filesDir, "cache.db")).forEach {
+                        if (it.exists() && it.delete()) LogBuffer.append("core: last start crashed, cache.db removed")
+                    }
+                }
+                runCatching { marker.writeText("1") }
                 val service = Libbox.newService(configJson, this@JudgementVpnService)
                 service.start()
+                marker.delete()
                 box = service
                 if (apiPort > 0) clash = ClashApiClient(apiPort, apiSecret)
                 VpnState.setConnected(true, profileName)
