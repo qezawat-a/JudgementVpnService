@@ -47,7 +47,12 @@ import io.nekohasekai.libbox.NetworkInterface as BoxNetworkInterface
  */
 class JudgementVpnService : VpnService(), PlatformInterface {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // A bug in a background job must never take the whole VPN (and app) down.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO +
+        kotlinx.coroutines.CoroutineExceptionHandler { _, t ->
+            android.util.Log.e(TAG, "background job failed", t)
+            LogBuffer.append("ERROR app: ${t.javaClass.simpleName}: ${t.message}")
+        })
     private var tunFd: ParcelFileDescriptor? = null
     @Volatile private var box: BoxService? = null
     private var statsJob: Job? = null
@@ -267,6 +272,7 @@ class JudgementVpnService : VpnService(), PlatformInterface {
                     // A server picked by hand that died: hand control back to smart
                     // connect instead of leaving the user stuck on it.
                     val selected = api.now(PROXY_GROUP)
+                    picker?.markBad(api.resolveNow(PROXY_GROUP)?.first)
                     if (selected != null && selected != AUTO_GROUP) {
                         api.select(PROXY_GROUP, AUTO_GROUP)
                         LogBuffer.append("watchdog: $selected failed, back to smart connect")

@@ -59,6 +59,7 @@ object VpnState {
     }
 
     internal fun setConnected(value: Boolean, profileName: String? = null) {
+        if (!value) _history.value = emptyList()
         _connected.value = value
         _connectedSince.value = if (value) System.currentTimeMillis() else 0L
         _phase.value = if (value) ConnectionPhase.CONNECTED else ConnectionPhase.DISCONNECTED
@@ -72,7 +73,14 @@ object VpnState {
 
     internal fun setError(message: String?) { _lastError.value = message }
 
-    internal fun setStats(stats: TrafficStats) { _stats.value = stats }
+    /** Last 60 s of (upload, download) speed for the Home graph; survives leaving the screen. */
+    private val _history = MutableStateFlow<List<Pair<Long, Long>>>(emptyList())
+    val history: StateFlow<List<Pair<Long, Long>>> = _history
+
+    internal fun setStats(stats: TrafficStats) {
+        _stats.value = stats
+        _history.value = (_history.value + (stats.uploadBps to stats.downloadBps)).takeLast(60)
+    }
 
     internal fun setCurrentNode(name: String?, delayMs: Int?) {
         _currentNode.value = name

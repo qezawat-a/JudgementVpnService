@@ -40,6 +40,20 @@ class SmartPicker(
     @Volatile private var running = false
     @Volatile private var lastRunDown = 0L
     private var rrIndex = 0
+    /** Servers that just died: skipped by the picker for [BAD_FOR_MS]. */
+    private val bad = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun markBad(name: String?) {
+        if (name.isNullOrBlank() || name == autoGroup) return
+        bad[name] = System.currentTimeMillis()
+        LogBuffer.append("smart: $name marked bad for ${BAD_FOR_MS / 60000} min")
+    }
+
+    private fun isBad(name: String): Boolean {
+        val t = bad[name] ?: return false
+        if (System.currentTimeMillis() - t > BAD_FOR_MS) { bad.remove(name); return false }
+        return true
+    }
 
     private val http by lazy {
         OkHttpClient.Builder()
@@ -88,7 +102,7 @@ class SmartPicker(
     private fun liveByPing(api: ClashApiClient): List<Pair<String, Int>> {
         api.retestGroup(autoGroup, testUrl, 5000)
         return api.memberDelays(autoGroup)
-            .mapNotNull { (name, d) -> d?.let { name to it } }
+            .mapNotNull { (name, d) -> d?.takeIf { !isBad(name) }?.let { name to it } }
             .sortedBy { it.second }
             .let { all -> all.filter { it.second <= maxPingMs }.ifEmpty { all } }
     }
@@ -109,8 +123,9 @@ class SmartPicker(
             }
             val best = results.maxByOrNull { it.second }
             if (best == null) {
-                LogBuffer.append("smart: speed test failed on all, keeping lowest ping")
-                api.select(proxyGroup, live.first().first)
+                // Let sing-box's own failover (Auto) handle it rather than forcing one.
+                LogBuffer.append("smart: speed test failed on all, using auto")
+                api.select(proxyGroup, autoGroup)
                 return
             }
             val current = api.now(proxyGroup)
@@ -173,6 +188,7 @@ class SmartPicker(
         const val MAX_TEST_NANOS = 6_000_000_000L
         const val RECHECK_AFTER_BYTES = 30L * 1024 * 1024
         const val ROTATE_MINUTES = 5
+        const val BAD_FOR_MS = 10 * 60_000L
         // Not on Cloudflare: free Worker servers can't reach Cloudflare IPs.
         val SPEED_URLS = listOf(
             "https://cachefly.cachefly.net/10mb.test",

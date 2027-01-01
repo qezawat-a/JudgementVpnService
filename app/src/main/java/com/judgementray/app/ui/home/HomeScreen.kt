@@ -82,13 +82,7 @@ fun HomeScreen(
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val scanner = rememberQrScanner { text -> viewModel.addFromText(text) }
 
-    val history = remember { mutableStateListOf<Pair<Long, Long>>() }
-    LaunchedEffect(stats, phase) {
-        if (phase == ConnectionPhase.CONNECTED) {
-            history.add(stats.uploadBps to stats.downloadBps)
-            while (history.size > 60) history.removeAt(0)
-        } else history.clear()
-    }
+    val history by VpnState.history.collectAsState()
 
     fun toggle() {
         if (phase != ConnectionPhase.DISCONNECTED) { viewModel.disconnect(); return }
@@ -186,7 +180,7 @@ fun HomeScreen(
                     Icons.Filled.ArrowUpward, Color(0xFFA78BFA), Modifier.weight(1f),
                 )
             }
-            AnimatedVisibility(phase == ConnectionPhase.CONNECTED && history.size > 1) { SpeedGraph(history) }
+            if (phase == ConnectionPhase.CONNECTED) SpeedGraph(history)
 
             // -------------------------------------------------------- server card
             ServerCard(
