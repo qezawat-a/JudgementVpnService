@@ -51,6 +51,12 @@ object CrashReporter {
                 if (tail.contains("panic") || tail.contains("fatal error")) {
                     LogBuffer.append("CRASH (core, previous run):")
                     tail.lines().takeLast(60).forEach { LogBuffer.append("CRASH $it") }
+                    // A core panic while reading the sing-box cache (bbolt "invalid page
+                    // type") crashes every start until the file is gone. It only holds
+                    // rule-set / fake-ip cache, so removing it is safe.
+                    listOf(File(stderr.parentFile, "cache.db"), File(context.filesDir, "cache.db")).forEach { cache ->
+                        if (cache.exists() && cache.delete()) LogBuffer.append("CRASH cache.db removed (it is rebuilt)")
+                    }
                 }
                 stderr.writeText("")
             }
