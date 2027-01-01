@@ -62,6 +62,14 @@ class ConnectionManager @Inject constructor(
         var speedPort = (20000..60000).random()
         while (speedPort == port) speedPort = (20000..60000).random()
         val smartStrategy = if (smart) engine.smartStrategy else null
+        if (smart) {
+            // Smart connect only looks at the group chosen in Servers (All = every server).
+            usable = EngineSettings.smartPool(usable, engine.smartGroup) { it.subscriptionId }
+            // Server addresses that are IPv6 literals can't work on a network without IPv6.
+            if (!UnderlyingNetwork.hasGlobalIpv6(context)) {
+                usable = usable.filterNot { it.effectiveAddress.contains(':') }.ifEmpty { usable }
+            }
+        }
         fun build(list: List<ServerProfile>): String {
             val chosen = list.firstOrNull { it.id == selectedId }
             return SingBoxGenerator.generate(

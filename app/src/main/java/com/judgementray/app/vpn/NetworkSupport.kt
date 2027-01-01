@@ -83,6 +83,25 @@ object UnderlyingNetwork {
 
     fun connectivity(): ConnectivityManager = cm
 
+    /**
+     * True when the phone's current (non-VPN) network has a global IPv6 address.
+     * Unknown -> true, so nothing is dropped by mistake.
+     */
+    fun hasGlobalIpv6(context: Context): Boolean = runCatching {
+        val c = context.getSystemService(ConnectivityManager::class.java)
+        val net = c.allNetworks.firstOrNull { n ->
+            val caps = c.getNetworkCapabilities(n) ?: return@firstOrNull false
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+        } ?: return@runCatching true
+        val lp = c.getLinkProperties(net) ?: return@runCatching true
+        lp.linkAddresses.any { la ->
+            val a = la.address
+            a is java.net.Inet6Address && !a.isLinkLocalAddress && !a.isSiteLocalAddress &&
+                !a.isLoopbackAddress && (a.address[0].toInt() and 0xfe) != 0xfc
+        }
+    }.getOrDefault(true)
+
     private fun notifyListener() {
         val l = listener ?: return
         val network = current

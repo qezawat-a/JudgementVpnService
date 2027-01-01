@@ -34,6 +34,7 @@ class SmartPicker(
     private val autoGroup: String,
     private val testGroup: String,
     private val testUrl: String,
+    private val maxPingMs: Int = 1000,
 ) {
     private var job: Job? = null
     @Volatile private var running = false
@@ -89,6 +90,7 @@ class SmartPicker(
         return api.memberDelays(autoGroup)
             .mapNotNull { (name, d) -> d?.let { name to it } }
             .sortedBy { it.second }
+            .let { all -> all.filter { it.second <= maxPingMs }.ifEmpty { all } }
     }
 
     private suspend fun runSpeed(api: ClashApiClient, why: String) {

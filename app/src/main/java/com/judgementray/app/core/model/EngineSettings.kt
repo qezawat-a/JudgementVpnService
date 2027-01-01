@@ -91,6 +91,10 @@ data class EngineSettings(
     /** Anti-filter: split the TLS ClientHello (fragment + record_fragment). */
     val tlsFragment: Boolean = true,
     val smartStrategy: SmartStrategy = SmartStrategy.SPEED,
+    /** Which servers smart connect uses: [SMART_ALL], [SMART_UNGROUPED] or a group id. */
+    val smartGroup: String = SMART_ALL,
+    /** Smart connect ignores servers whose ping is above this (unless none is below). */
+    val smartMaxPingMs: Int = 1000,
     val urlTestUrl: String = DEFAULT_TEST_URL,
     val urlTestIntervalMin: Int = 3,
     val urlTestTolerance: Int = 50,
@@ -111,6 +115,17 @@ data class EngineSettings(
     }
 
     companion object {
+        const val SMART_ALL = "__all__"
+        const val SMART_UNGROUPED = "__none__"
+        /** Smart connect's servers: the chosen group, or all when that group is empty. */
+        fun <T> smartPool(all: List<T>, group: String, groupOf: (T) -> String?): List<T> {
+            val pool = when (group) {
+                SMART_ALL -> all
+                SMART_UNGROUPED -> all.filter { groupOf(it).isNullOrBlank() }
+                else -> all.filter { groupOf(it) == group }
+            }
+            return pool.ifEmpty { all }
+        }
         const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"
         val LOG_LEVELS = listOf("trace", "debug", "info", "warn", "error")
         val MUX_PROTOCOLS = listOf("smux", "yamux", "h2mux")

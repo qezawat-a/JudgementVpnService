@@ -77,7 +77,11 @@ fun ServersScreen(
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
 
-    var group by rememberSaveable { mutableStateOf(ALL) }
+    var group by rememberSaveable { mutableStateOf(viewModel.engine.value.smartGroup) }
+    // The chosen group is also the pool smart connect uses.
+    LaunchedEffect(group) {
+        if (viewModel.engine.value.smartGroup != group) viewModel.updateEngine { it.copy(smartGroup = group) }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(SortMode.DEFAULT) }
