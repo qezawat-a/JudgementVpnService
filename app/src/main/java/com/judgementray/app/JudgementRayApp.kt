@@ -18,6 +18,9 @@ class JudgementRayApp : Application(), Configuration.Provider {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var preferences: com.judgementray.app.data.local.AppPreferences
+    @Inject lateinit var subscriptionDao: com.judgementray.app.data.local.SubscriptionDao
+    @Inject lateinit var profileDao: com.judgementray.app.data.local.ProfileDao
+    @Inject lateinit var fetcher: com.judgementray.app.data.remote.SubscriptionFetcher
 
     private val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
@@ -27,6 +30,11 @@ class JudgementRayApp : Application(), Configuration.Provider {
         appScope.launch {
             val hours = preferences.subscriptionUpdateHours.first()
             SubscriptionUpdateWorker.schedule(this@JudgementRayApp, hours, replace = false)
+        }
+        appScope.launch {
+            runCatching {
+                com.judgementray.app.data.remote.DefaultSubscription.seedOnce(preferences, subscriptionDao, profileDao, fetcher)
+            }.onFailure { android.util.Log.e("JudgementRayApp", "default subscription seed failed", it) }
         }
     }
 

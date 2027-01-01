@@ -40,6 +40,7 @@ class AppPreferences @Inject constructor(
         val THEME = stringPreferencesKey("theme_mode")
         val SUB_UPDATE_HOURS = intPreferencesKey("sub_update_hours")
         val AUTO_CONNECT_FASTEST = booleanPreferencesKey("select_by_real_delay")
+        val DEFAULT_SUB_SEEDED = booleanPreferencesKey("default_sub_seeded")
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -106,4 +107,10 @@ class AppPreferences @Inject constructor(
 
     suspend fun setSubscriptionUpdateHours(hours: Int) =
         context.dataStore.edit { it[Keys.SUB_UPDATE_HOURS] = hours }
+
+    /** True once the built-in free subscription was added (never re-added after the user deletes it). */
+    suspend fun defaultSubSeeded(): Boolean = context.dataStore.data.first()[Keys.DEFAULT_SUB_SEEDED] ?: false
+
+    suspend fun setDefaultSubSeeded() =
+        context.dataStore.edit { it[Keys.DEFAULT_SUB_SEEDED] = true }
 }
