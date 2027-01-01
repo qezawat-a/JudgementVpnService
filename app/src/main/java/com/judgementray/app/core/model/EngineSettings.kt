@@ -44,8 +44,13 @@ data class EngineSettings(
     val stack: TunStack = TunStack.MIXED,
     val mtu: Int = 9000,
     val ipMode: IpMode = IpMode.PREFER_IPV4,
-    /** Give the TUN an IPv6 address/route (ignored when [ipMode] is IPv4 only). */
-    val tunIpv6: Boolean = true,
+    /**
+     * Give the TUN an IPv6 address/route (ignored when [ipMode] is IPv4 only).
+     * Off by default (new key so old saved `true` values don't carry over):
+     * most free/Worker servers can't reach IPv6 sites, so phones on IPv6
+     * mobile data hung on v6 connections until apps gave up ("context canceled").
+     */
+    val ipv6Tunnel: Boolean = false,
     val fakeIp: Boolean = false,
     val bypassLan: Boolean = true,
     val bypassIran: Boolean = false,
@@ -74,7 +79,7 @@ data class EngineSettings(
     /** "local" = the phone's resolver, or an IP / DoH URL used for direct traffic. */
     val directDns: String = "local",
 ) {
-    val effectiveTunIpv6: Boolean get() = tunIpv6 && ipMode != IpMode.IPV4_ONLY
+    val effectiveTunIpv6: Boolean get() = ipv6Tunnel && ipMode != IpMode.IPV4_ONLY
 
     companion object {
         const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"

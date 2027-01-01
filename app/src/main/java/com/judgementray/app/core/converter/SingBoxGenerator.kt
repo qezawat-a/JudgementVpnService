@@ -90,6 +90,23 @@ object SingBoxGenerator : ConfigGenerator {
                         }
                         put("action", "hijack-dns")
                     })
+                    // Loopback can't be reached from inside the tunnel; Android's
+                    // Private DNS (DoT :853) probes to it / to the TUN DNS address
+                    // must fail fast so the system falls back to plain DNS (:53).
+                    add(buildJsonObject {
+                        putJsonArray("ip_cidr") { add("127.0.0.0/8"); add("::1/128") }
+                        put("action", "reject")
+                    })
+                    add(buildJsonObject {
+                        putJsonArray("ip_cidr") { add("172.19.0.0/30"); add("fdfe:dcba:9876::/126") }
+                        put("port", 853)
+                        put("action", "reject")
+                    })
+                    // Without IPv6 in the tunnel, refuse v6 destinations at once so
+                    // apps fall back to IPv4 instead of hanging on a server with no v6.
+                    if (!e.effectiveTunIpv6) {
+                        add(buildJsonObject { put("ip_version", 6); put("action", "reject") })
+                    }
                     if (e.bypassLan) {
                         add(buildJsonObject { put("ip_is_private", true); put("outbound", "direct") })
                     }

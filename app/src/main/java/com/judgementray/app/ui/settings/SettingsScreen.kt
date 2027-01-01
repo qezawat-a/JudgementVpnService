@@ -101,7 +101,7 @@ fun SettingsScreen(
             TextRow("MTU", e.mtu.toString(), { v -> v.toIntOrNull()?.let { n -> u { it.copy(mtu = n) } } },
                 Icons.Filled.SettingsEthernet, numeric = true, hint = "1280 – 9000 (default 9000)",
                 validate = { if (it.toIntOrNull() in 1280..65535) null else "1280 – 65535" })
-            SwitchRow("IPv6 in tunnel", e.tunIpv6, { v -> u { it.copy(tunIpv6 = v) } },
+            SwitchRow("IPv6 in tunnel", e.ipv6Tunnel, { v -> u { it.copy(ipv6Tunnel = v) } },
                 if (e.ipMode == IpMode.IPV4_ONLY) "Off while IP version is IPv4 only" else "Route IPv6 traffic through the VPN",
                 Icons.Filled.Hub, enabled = e.ipMode != IpMode.IPV4_ONLY)
         }

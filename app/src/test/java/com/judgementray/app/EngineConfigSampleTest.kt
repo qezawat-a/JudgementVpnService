@@ -90,7 +90,7 @@ class EngineConfigSampleTest {
         }
         // IP modes (+ TUN IPv6 off)
         IpMode.entries.forEach { m ->
-            write("ip-${m.strategy}", ps, base.copy(engine = EngineSettings(ipMode = m, tunIpv6 = m != IpMode.PREFER_IPV4)))
+            write("ip-${m.strategy}", ps, base.copy(engine = EngineSettings(ipMode = m, ipv6Tunnel = m != IpMode.PREFER_IPV4)))
         }
         // FakeIP, with and without IPv6
         write("fakeip", ps, base.copy(engine = EngineSettings(fakeIp = true)))
