@@ -82,7 +82,10 @@ data class EngineSettings(
     val logLevel: String = "warn",
     val perAppMode: PerAppMode = PerAppMode.OFF,
     val perAppPackages: Set<String> = emptySet(),
-    val remoteDns: String = "https://1.1.1.1/dns-query",
+    // Not Cloudflare: many free servers are Cloudflare Workers, which cannot open
+    // connections to Cloudflare IPs, so DoH to 1.1.1.1 through them gets a wrong
+    // certificate ("doesn't contain any IP SANs") and every lookup fails.
+    val remoteDns: String = "https://8.8.8.8/dns-query",
     /** "local" = the phone's resolver, or an IP / DoH URL used for direct traffic. */
     val directDns: String = "local",
 ) {

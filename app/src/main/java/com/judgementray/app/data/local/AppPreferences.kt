@@ -41,6 +41,7 @@ class AppPreferences @Inject constructor(
         val SUB_UPDATE_HOURS = intPreferencesKey("sub_update_hours")
         val AUTO_CONNECT_FASTEST = booleanPreferencesKey("select_by_real_delay")
         val DEFAULT_SUB_SEEDED = booleanPreferencesKey("default_sub_seeded")
+        val DNS_MIGRATED_1015 = booleanPreferencesKey("dns_migrated_1015")
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -113,4 +114,19 @@ class AppPreferences @Inject constructor(
 
     suspend fun setDefaultSubSeeded() =
         context.dataStore.edit { it[Keys.DEFAULT_SUB_SEEDED] = true }
+
+    /**
+     * One-time move off the old Cloudflare default (1.1.1.1), which fails through
+     * Cloudflare Worker servers. A resolver the user typed themselves is kept.
+     */
+    suspend fun migrateRemoteDnsOnce() {
+        context.dataStore.edit { p ->
+            if (p[Keys.DNS_MIGRATED_1015] == true) return@edit
+            val cur = readEngine(p)
+            if (cur.remoteDns.trim() in setOf("https://1.1.1.1/dns-query", "tls://1.1.1.1", "https://cloudflare-dns.com/dns-query")) {
+                p[Keys.ENGINE] = json.encodeToString(EngineSettings.serializer(), cur.copy(remoteDns = EngineSettings().remoteDns))
+            }
+            p[Keys.DNS_MIGRATED_1015] = true
+        }
+    }
 }

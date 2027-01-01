@@ -204,7 +204,7 @@ object SingBoxGenerator : ConfigGenerator {
     private fun dns(e: EngineSettings, hasIranRuleSet: Boolean): JsonObject = buildJsonObject {
         val directIsLocal = e.directDns.isBlank() || e.directDns.trim().equals("local", true)
         putJsonArray("servers") {
-            add(dnsServer("remote", e.remoteDns.ifBlank { "https://1.1.1.1/dns-query" }, detour = PROXY_TAG, resolver = "direct"))
+            add(dnsServer("remote", e.remoteDns.ifBlank { "https://8.8.8.8/dns-query" }, detour = PROXY_TAG, resolver = "direct"))
             if (directIsLocal) {
                 add(buildJsonObject { put("tag", "direct"); put("type", "local") })
             } else {

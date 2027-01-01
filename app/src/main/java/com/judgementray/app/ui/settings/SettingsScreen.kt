@@ -19,8 +19,8 @@ import com.judgementray.app.vpn.VpnState
 
 private val SUB_INTERVALS = listOf(0, 1, 3, 6, 12, 24, 48)
 private val DNS_PRESETS = listOf(
-    "https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query", "https://dns.google/dns-query",
-    "tls://1.1.1.1", "https://dns.quad9.net/dns-query", "8.8.8.8",
+    "https://8.8.8.8/dns-query", "https://dns.google/dns-query", "tls://8.8.8.8",
+    "https://dns.quad9.net/dns-query", "https://1.1.1.1/dns-query", "8.8.8.8",
 )
 
 @Composable
@@ -87,7 +87,7 @@ fun SettingsScreen(
 
         SettingsSection("DNS") {
             TextRow("Remote DNS (through proxy)", e.remoteDns, { v -> u { it.copy(remoteDns = v.ifBlank { EngineSettings().remoteDns }) } },
-                Icons.Filled.Dns, hint = "https://1.1.1.1/dns-query, tls://1.1.1.1, 8.8.8.8, quic://…",
+                Icons.Filled.Dns, hint = "https://8.8.8.8/dns-query, tls://8.8.8.8, 8.8.8.8 (1.1.1.1 fails on Cloudflare Worker servers)",
                 validate = { if (it.isBlank() || it.contains(' ')) "Enter a DNS address" else null })
             ChoiceRow("Remote DNS presets", DNS_PRESETS, e.remoteDns.takeIf { it in DNS_PRESETS } ?: "", { it.ifBlank { "Custom" } },
                 { v -> u { it.copy(remoteDns = v) } }, Icons.Filled.List, subtitle = "Pick a common resolver")

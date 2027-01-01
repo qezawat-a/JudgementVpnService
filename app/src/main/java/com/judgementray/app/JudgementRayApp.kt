@@ -26,7 +26,9 @@ class JudgementRayApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(this)
         setupCore()
+        appScope.launch { runCatching { preferences.migrateRemoteDnsOnce() } }
         appScope.launch {
             val hours = preferences.subscriptionUpdateHours.first()
             SubscriptionUpdateWorker.schedule(this@JudgementRayApp, hours, replace = false)
@@ -44,6 +46,7 @@ class JudgementRayApp : Application(), Configuration.Provider {
         val base = filesDir.apply { mkdirs() }
         val working = (getExternalFilesDir(null) ?: java.io.File(filesDir, "core")).apply { mkdirs() }
         val temp = cacheDir.apply { mkdirs() }
+        CrashReporter.surfacePrevious(this, java.io.File(working, "stderr.log"))
         runCatching {
             Libbox.setup(SetupOptions().also {
                 it.basePath = base.path
