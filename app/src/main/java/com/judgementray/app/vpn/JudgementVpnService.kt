@@ -53,6 +53,7 @@ class JudgementVpnService : VpnService(), PlatformInterface {
     private var statsJob: Job? = null
     private var startJob: Job? = null
     private var clash: ClashApiClient? = null
+    private var picker: SmartPicker? = null
     @Volatile private var profileLabel: String? = null
     private var notificationBuilder: NotificationCompat.Builder? = null
 
@@ -64,6 +65,9 @@ class JudgementVpnService : VpnService(), PlatformInterface {
         val profileName = intent?.getStringExtra(EXTRA_PROFILE_NAME)
         val apiPort = intent?.getIntExtra(EXTRA_API_PORT, 0) ?: 0
         val apiSecret = intent?.getStringExtra(EXTRA_API_SECRET).orEmpty()
+        val strategy = intent?.getStringExtra(EXTRA_SMART_STRATEGY)
+            ?.let { runCatching { com.judgementray.app.core.model.SmartStrategy.valueOf(it) }.getOrNull() }
+        val speedPort = intent?.getIntExtra(EXTRA_SPEED_PORT, 0) ?: 0
         // Started via startForegroundService(): startForeground() MUST be called
         // before returning, even when we bail out (Android 12+ crashes otherwise).
         profileLabel = profileName
@@ -82,6 +86,11 @@ class JudgementVpnService : VpnService(), PlatformInterface {
                 box = service
                 if (apiPort > 0) clash = ClashApiClient(apiPort, apiSecret)
                 VpnState.setConnected(true, profileName)
+                val api = clash
+                if (api != null && strategy != null && speedPort > 0) {
+                    picker = SmartPicker(scope, strategy, speedPort, PROXY_GROUP, AUTO_GROUP,
+                        com.judgementray.app.core.converter.SingBoxGenerator.TEST_TAG, TEST_URL).also { it.start(api) }
+                }
                 pollStats()
             }.onFailure { error ->
                 if (error is CancellationException) throw error
@@ -117,6 +126,8 @@ class JudgementVpnService : VpnService(), PlatformInterface {
     private fun stopCore() {
         statsJob?.cancel()
         statsJob = null
+        picker?.stop()
+        picker = null
         clash = null
         val old = box
         box = null
@@ -175,7 +186,7 @@ class JudgementVpnService : VpnService(), PlatformInterface {
                             VpnState.setCurrentNode(name, delay)
                         }
                     }
-                    totals?.let { watchdog.onTick(api, it, node) }
+                    totals?.let { watchdog.onTick(api, it, node); picker?.onTotals(api, it.second) }
                 }
                 tick++
                 delay(1000)
@@ -264,6 +275,7 @@ class JudgementVpnService : VpnService(), PlatformInterface {
                     api.closeAllConnections()
                     api.resolveNow(PROXY_GROUP)?.let { (name, d) -> VpnState.setCurrentNode(name, d) }
                     LogBuffer.append("watchdog: $alive servers alive, connections reset")
+                    picker?.onRecovered(api)
                 } finally { busy = false }
             }
         }
@@ -456,17 +468,22 @@ class JudgementVpnService : VpnService(), PlatformInterface {
         const val EXTRA_PROFILE_NAME = "profile_name"
         const val EXTRA_API_PORT = "api_port"
         const val EXTRA_API_SECRET = "api_secret"
+        const val EXTRA_SMART_STRATEGY = "smart_strategy"
+        const val EXTRA_SPEED_PORT = "speed_port"
         const val ACTION_STOP = "com.judgementray.app.STOP_VPN"
 
         fun startIntent(
             context: Context, configJson: String, profileName: String?,
             apiPort: Int = 0, apiSecret: String = "",
+            smartStrategy: String? = null, speedPort: Int = 0,
         ): Intent =
             Intent(context, JudgementVpnService::class.java)
                 .putExtra(EXTRA_CONFIG_JSON, configJson)
                 .putExtra(EXTRA_PROFILE_NAME, profileName)
                 .putExtra(EXTRA_API_PORT, apiPort)
                 .putExtra(EXTRA_API_SECRET, apiSecret)
+                .putExtra(EXTRA_SMART_STRATEGY, smartStrategy)
+                .putExtra(EXTRA_SPEED_PORT, speedPort)
 
         fun stopIntent(context: Context): Intent =
             Intent(context, JudgementVpnService::class.java).setAction(ACTION_STOP)

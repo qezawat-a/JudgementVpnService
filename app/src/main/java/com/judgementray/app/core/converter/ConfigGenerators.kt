@@ -30,6 +30,8 @@ data class GeneratorOptions(
     val preferredProfileId: String? = null,
     /** sing-box only: persist rule-sets / fake-ip in cache.db (engine runs only). */
     val cacheFile: Boolean = false,
+    /** sing-box only: loopback HTTP/SOCKS port used by the app's per-server speed test; 0 = off. */
+    val speedTestPort: Int = 0,
 ) {
     /** DoH/DoT URL used through the proxy (leak-safe default). */
     val remoteDns: String get() = engine.remoteDns

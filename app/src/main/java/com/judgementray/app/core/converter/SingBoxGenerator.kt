@@ -18,6 +18,9 @@ object SingBoxGenerator : ConfigGenerator {
 
     const val AUTO_TAG = "⚡ Auto"
     const val PROXY_TAG = "🚀 Proxy"
+    /** Internal selector the app points at one server at a time to measure its speed. */
+    const val TEST_TAG = "🧪 Test"
+    const val SPEED_IN_TAG = "speedtest-in"
     private const val GEOIP_IR = "geoip-ir"
     private const val GEOSITE_IR = "geosite-ir"
 
@@ -58,12 +61,27 @@ object SingBoxGenerator : ConfigGenerator {
                     put("type", "selector"); put("tag", PROXY_TAG)
                     putJsonArray("outbounds") { add(AUTO_TAG); names.forEach { add(it) } }
                     put("default", defaultTag)
-                    put("interrupt_exist_connections", true)
+                    // Rotation must not cut live downloads; every other switch should.
+                    put("interrupt_exist_connections", e.smartStrategy != SmartStrategy.ROUND_ROBIN)
                 })
+                if (options.speedTestPort > 0) {
+                    add(buildJsonObject {
+                        put("type", "selector"); put("tag", TEST_TAG)
+                        putJsonArray("outbounds") { names.forEach { add(it) } }
+                        put("default", names.first())
+                        put("interrupt_exist_connections", true)
+                    })
+                }
                 add(buildJsonObject { put("type", "direct"); put("tag", "direct") })
             }
 
             putJsonArray("inbounds") {
+                if (options.speedTestPort > 0) {
+                    add(buildJsonObject {
+                        put("type", "mixed"); put("tag", SPEED_IN_TAG)
+                        put("listen", "127.0.0.1"); put("listen_port", options.speedTestPort)
+                    })
+                }
                 if (options.tunEnabled) {
                     add(tunInbound(e))
                     if (e.mixedInbound) add(mixedInbound(e))
@@ -79,6 +97,14 @@ object SingBoxGenerator : ConfigGenerator {
 
             put("route", buildJsonObject {
                 putJsonArray("rules") {
+                    // The app's speed test: everything from this loopback port goes
+                    // through whichever single server the test selector points at.
+                    if (options.speedTestPort > 0) {
+                        add(buildJsonObject {
+                            putJsonArray("inbound") { add(SPEED_IN_TAG) }
+                            put("outbound", TEST_TAG)
+                        })
+                    }
                     // With override the inbounds sniff themselves (legacy fields, the
                     // only way 1.12 can swap the destination for the sniffed domain).
                     if (e.sniffing && !e.sniffOverride) add(buildJsonObject { put("action", "sniff") })

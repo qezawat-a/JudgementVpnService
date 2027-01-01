@@ -59,6 +59,9 @@ class ConnectionManager @Inject constructor(
 
         val port = (20000..60000).random()
         val secret = java.util.UUID.randomUUID().toString()
+        var speedPort = (20000..60000).random()
+        while (speedPort == port) speedPort = (20000..60000).random()
+        val smartStrategy = if (smart) engine.smartStrategy else null
         fun build(list: List<ServerProfile>): String {
             val chosen = list.firstOrNull { it.id == selectedId }
             return SingBoxGenerator.generate(
@@ -70,6 +73,7 @@ class ConnectionManager @Inject constructor(
                     clashApiSecret = secret,
                     preferredProfileId = if (smart) null else chosen?.id,
                     cacheFile = true,
+                    speedTestPort = if (smartStrategy != null) speedPort else 0,
                 ),
             )
         }
@@ -86,9 +90,11 @@ class ConnectionManager @Inject constructor(
 
         val chosen = usable.firstOrNull { it.id == selectedId }
         val label = if (smart || chosen == null) "Smart connect (${usable.size} servers)" else chosen.name
+        // With one server there is nothing to choose between.
+        val pickerStrategy = smartStrategy?.takeIf { usable.size > 1 }?.name
         runningTags = SingBoxGenerator.outboundTags(usable)
         runningApi = ClashApiClient(port, secret)
-        val intent = JudgementVpnService.startIntent(context, config, label, port, secret)
+        val intent = JudgementVpnService.startIntent(context, config, label, port, secret, pickerStrategy, speedPort)
         withContext(Dispatchers.Main) { ContextCompat.startForegroundService(context, intent) }
         label
     }

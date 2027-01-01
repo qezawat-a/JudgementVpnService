@@ -126,6 +126,10 @@ fun SettingsScreen(
         SettingsSection("Testing & smart connect") {
             TextRow("Test URL", e.urlTestUrl, { v -> u { it.copy(urlTestUrl = v.ifBlank { EngineSettings.DEFAULT_TEST_URL }) } },
                 Icons.Filled.Link, validate = { if (it.startsWith("https://")) null else "Must start with https://" })
+            ChoiceRow("Smart connect: how to pick", com.judgementray.app.core.model.SmartStrategy.entries, e.smartStrategy, { it.label },
+                { v -> u { it.copy(smartStrategy = v) } }, Icons.Filled.Bolt)
+            ChoiceRow("Smart connect: how to pick", com.judgementray.app.core.model.SmartStrategy.entries, e.smartStrategy, { it.label },
+                { v -> u { it.copy(smartStrategy = v) } }, Icons.Filled.Bolt)
             TextRow("Auto-test interval (minutes)", e.urlTestIntervalMin.toString(),
                 { v -> v.toIntOrNull()?.let { n -> u { it.copy(urlTestIntervalMin = n) } } },
                 Icons.Filled.Timer, numeric = true, validate = { if (it.toIntOrNull() in 1..60) null else "1 – 60" })

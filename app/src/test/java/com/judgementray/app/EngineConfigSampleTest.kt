@@ -81,6 +81,8 @@ class EngineConfigSampleTest {
 
         write("smart", ps, base)
         write("manual", ps, base.copy(preferredProfileId = ps[4].id))
+        write("smart-speed", ps, base.copy(speedTestPort = 34567))
+        write("smart-rr", ps, base.copy(speedTestPort = 34567, engine = EngineSettings(smartStrategy = SmartStrategy.ROUND_ROBIN, mixedInbound = true)))
         write("socks", ps, GeneratorOptions())
         write("mixed-only", ps, GeneratorOptions(engine = EngineSettings(mixedInbound = true, mixedPort = 2080, allowLan = true)))
 

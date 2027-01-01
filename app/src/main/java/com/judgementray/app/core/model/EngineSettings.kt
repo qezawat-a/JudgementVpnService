@@ -19,6 +19,20 @@ enum class IpMode(val strategy: String, val label: String) {
     IPV6_ONLY("ipv6_only", "IPv6 only"),
 }
 
+/**
+ * How smart connect chooses among servers.
+ *  - [SPEED]: the app measures real download speed through the best-ping servers
+ *    and uses the fastest (re-checked when you use the connection a lot or a server dies).
+ *  - [PING]: sing-box's urltest, lowest latency wins.
+ *  - [ROUND_ROBIN]: rotates between the healthy, fastest-answering servers every few minutes.
+ */
+@Serializable
+enum class SmartStrategy(val label: String) {
+    SPEED("بیشترین سرعت دانلود"),
+    PING("کمترین پینگ"),
+    ROUND_ROBIN("چرخشی بین سرورهای سالم"),
+}
+
 /** Split tunneling by app. */
 @Serializable
 enum class PerAppMode(val label: String) {
@@ -76,6 +90,7 @@ data class EngineSettings(
     val muxMaxConnections: Int = 4,
     /** Anti-filter: split the TLS ClientHello (fragment + record_fragment). */
     val tlsFragment: Boolean = true,
+    val smartStrategy: SmartStrategy = SmartStrategy.SPEED,
     val urlTestUrl: String = DEFAULT_TEST_URL,
     val urlTestIntervalMin: Int = 3,
     val urlTestTolerance: Int = 50,

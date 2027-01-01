@@ -206,4 +206,17 @@ class ClashApiClient(private val port: Int, private val secret: String) {
         }
         return name to null
     }
+
+    /** Last measured delay of every member of [group] (null = failed / untested). */
+    fun memberDelays(group: String): Map<String, Int?> = runCatching {
+        val body = get("/proxies") ?: return emptyMap()
+        val proxies = json.parseToJsonElement(body).jsonObject["proxies"]?.jsonObject ?: return emptyMap()
+        val members = proxies[group]?.jsonObject?.get("all")?.jsonArray?.map { it.jsonPrimitive.content } ?: return emptyMap()
+        members.associateWith { name ->
+            runCatching {
+                proxies[name]?.jsonObject?.get("history")?.jsonArray?.lastOrNull()
+                    ?.jsonObject?.get("delay")?.jsonPrimitive?.intOrNull?.takeIf { it > 0 }
+            }.getOrNull()
+        }
+    }.getOrDefault(emptyMap())
 }

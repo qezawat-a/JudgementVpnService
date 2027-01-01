@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -204,6 +205,22 @@ fun HomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickToggle(stringResource(R.string.smart_connect), Icons.Filled.Bolt, smart, Modifier.weight(1f)) { viewModel.setSmartMode(it) }
                 QuickToggle(stringResource(R.string.anti_filter), Icons.Filled.Shield, engine.tlsFragment, Modifier.weight(1f)) { viewModel.setTlsFragment(it) }
+            }
+            AnimatedVisibility(smart) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("روش انتخاب سرور", style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        com.judgementray.app.core.model.SmartStrategy.entries.forEach { st ->
+                            FilterChip(
+                                selected = engine.smartStrategy == st,
+                                onClick = { viewModel.updateEngine { it.copy(smartStrategy = st) } },
+                                label = { Text(st.label) },
+                            )
+                        }
+                    }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickToggle(stringResource(R.string.bypass_iran), Icons.Filled.Flag, engine.bypassIran, Modifier.weight(1f)) { v -> viewModel.updateEngine { it.copy(bypassIran = v) } }
