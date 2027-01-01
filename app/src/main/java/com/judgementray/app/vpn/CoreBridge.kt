@@ -181,6 +181,14 @@ class ClashApiClient(private val port: Int, private val secret: String) {
         http.newCall(request).execute().use { it.isSuccessful }
     }.getOrDefault(false)
 
+    /** The member a group currently points at (one level, no recursion). */
+    fun now(group: String): String? {
+        val body = get("/proxies/" + enc(group)) ?: return null
+        return runCatching {
+            json.parseToJsonElement(body).jsonObject["now"]?.jsonPrimitive?.content
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
     /** Follows a group (selector -> urltest) down to the real server, with its last delay. */
     fun resolveNow(group: String): Pair<String, Int?>? {
         var name = group

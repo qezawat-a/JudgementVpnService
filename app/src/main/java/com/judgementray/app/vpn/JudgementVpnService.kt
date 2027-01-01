@@ -238,9 +238,10 @@ class JudgementVpnService : VpnService(), PlatformInterface {
                 busy = true
                 scope.launch {
                     try {
-                        val ok = api.delay(node, TEST_URL, 5000) != null
-                        healthFails = if (ok) 0 else healthFails + 1
-                        if (healthFails >= 2) recover(api, "$node stopped answering")
+                        // One miss can be a blip: confirm right away with a second try.
+                        val ok = api.delay(node, TEST_URL, 4000) != null ||
+                            api.delay(node, TEST_URL, 4000) != null
+                        if (!ok) recover(api, "$node stopped answering")
                     } finally { busy = false }
                 }
             }
@@ -252,6 +253,13 @@ class JudgementVpnService : VpnService(), PlatformInterface {
             scope.launch {
                 try {
                     LogBuffer.append("watchdog: $reason, re-testing servers")
+                    // A server picked by hand that died: hand control back to smart
+                    // connect instead of leaving the user stuck on it.
+                    val selected = api.now(PROXY_GROUP)
+                    if (selected != null && selected != AUTO_GROUP) {
+                        api.select(PROXY_GROUP, AUTO_GROUP)
+                        LogBuffer.append("watchdog: $selected failed, back to smart connect")
+                    }
                     val alive = api.retestGroup(AUTO_GROUP, TEST_URL, 5000)
                     api.closeAllConnections()
                     api.resolveNow(PROXY_GROUP)?.let { (name, d) -> VpnState.setCurrentNode(name, d) }
@@ -442,8 +450,8 @@ class JudgementVpnService : VpnService(), PlatformInterface {
         const val AUTO_GROUP = "⚡ Auto"
         private const val TEST_URL = "https://www.gstatic.com/generate_204"
         private const val STALL_SECONDS = 10
-        private const val HEALTH_SECONDS = 45
-        private const val COOLDOWN_SECONDS = 30
+        private const val HEALTH_SECONDS = 20
+        private const val COOLDOWN_SECONDS = 15
         const val EXTRA_CONFIG_JSON = "config_json"
         const val EXTRA_PROFILE_NAME = "profile_name"
         const val EXTRA_API_PORT = "api_port"
