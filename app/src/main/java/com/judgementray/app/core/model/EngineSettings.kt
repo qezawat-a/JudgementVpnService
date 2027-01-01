@@ -79,7 +79,11 @@ data class EngineSettings(
     /** "local" = the phone's resolver, or an IP / DoH URL used for direct traffic. */
     val directDns: String = "local",
 ) {
-    val effectiveTunIpv6: Boolean get() = ipv6Tunnel && ipMode != IpMode.IPV4_ONLY
+    val effectiveTunIpv6: Boolean get() = when (ipMode) {
+        IpMode.IPV4_ONLY -> false
+        IpMode.PREFER_IPV6, IpMode.IPV6_ONLY -> true
+        IpMode.PREFER_IPV4 -> ipv6Tunnel
+    }
 
     companion object {
         const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"
